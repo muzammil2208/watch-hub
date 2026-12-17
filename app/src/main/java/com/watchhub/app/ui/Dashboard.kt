@@ -1,0 +1,442 @@
+package com.watchhub.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.watchhub.app.data.DaySteps
+import com.watchhub.app.data.Format
+import com.watchhub.app.data.HealthSnapshot
+import com.watchhub.app.data.HrPoint
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Dashboard(
+    snapshot: HealthSnapshot,
+    refreshing: Boolean,
+    watchOnly: Boolean,
+    backgroundAllowed: Boolean,
+    onRefresh: () -> Unit,
+    onWatchOnlyChange: (Boolean) -> Unit,
+    onGoalChange: (Long) -> Unit,
+    onFixPermissions: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { Header(snapshot, onRefresh) }
+            if (!snapshot.hasAnyData && snapshot.fetchedAt > 0) {
+                item { EmptyNotice(watchOnly) }
+            }
+            if (!backgroundAllowed) {
+                item { BackgroundNotice(onFixPermissions) }
+            }
+            item { StepsCard(snapshot) }
+            item { HeartCard(snapshot) }
+            item { SleepCard(snapshot) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SmallStat(
+                        "SpO2", snapshot.spo2?.let { Format.whole(it) + "%" } ?: "--",
+                        snapshot.spo2Time?.let { "at " + Format.clock(it) } ?: "no reading",
+                        Palette.Oxygen, Modifier.weight(1f),
+                    )
+                    SmallStat(
+                        "VO₂ max", Format.oneDecimal(snapshot.vo2Max),
+                        "ml/kg/min", Palette.Fitness, Modifier.weight(1f),
+                    )
+                }
+            }
+            item { WeekCard(snapshot.weekSteps, snapshot.stepsGoal) }
+            item { SettingsCard(watchOnly, snapshot.stepsGoal, onWatchOnlyChange, onGoalChange) }
+            item {
+                Text(
+                    "Data comes from Health Connect. It updates when Nothing X syncs with your watch. " +
+                        "Distance adds your measured workouts to walking steps × stride for " +
+                        "${Format.whole(snapshot.heightCm ?: 170.0)} cm height" +
+                        (if (snapshot.heightCm == null) " (default)" else "") +
+                        ". Total kcal includes an estimated resting burn.",
+                    color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(s: HealthSnapshot, onRefresh: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Watch Hub", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val fresh = s.lastWatchData != null &&
+                    System.currentTimeMillis() - s.lastWatchData < 2 * 60 * 60 * 1000
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (fresh) Palette.Steps else Palette.Muted))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "CMF Watch Pro 2 · data from ${Format.ago(s.lastWatchData)}",
+                    color = Palette.Muted, fontSize = 13.sp,
+                )
+            }
+        }
+        IconButton(onClick = onRefresh) {
+            Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = Palette.Text)
+        }
+    }
+}
+
+@Composable
+internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Palette.Card)
+            .padding(18.dp)
+    ) { content() }
+}
+
+@Composable
+internal fun Label(text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text.uppercase(), color = Palette.Muted, fontSize = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StepsCard(s: HealthSnapshot) {
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Label("Steps today", Palette.Steps)
+                Spacer(Modifier.height(10.dp))
+                Text(Format.number(s.stepsToday), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
+                Text("of ${Format.number(s.stepsGoal)} goal", color = Palette.Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(14.dp))
+                StatGrid {
+                    MiniValue(Modifier.weight(1f), Format.oneDecimal(s.distanceKm), "km")
+                    MiniValue(Modifier.weight(1f), Format.whole(s.activeKcal), "active kcal")
+                    MiniValue(Modifier.weight(1f), Format.whole(s.totalKcal), "total kcal")
+                }
+            }
+            val progress = ((s.stepsToday ?: 0L).toFloat() / s.stepsGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
+            Ring(progress, Palette.Steps, Modifier.size(110.dp)) {
+                Text("${(progress * 100).toInt()}%", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MiniValue(modifier: Modifier, value: String, unit: String) {
+    Column(modifier) {
+        Text(value, color = Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(unit, color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Ring(progress: Float, color: Color, modifier: Modifier, center: @Composable () -> Unit) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 12.dp.toPx()
+            val inset = stroke / 2
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(Palette.Track, -90f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            if (progress > 0f) {
+                drawArc(color, -90f, 360f * progress, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+        }
+        center()
+    }
+}
+
+@Composable
+private fun HeartCard(s: HealthSnapshot) {
+    Card {
+        Column {
+            Label("Heart rate", Palette.Heart)
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(s.hrLatest?.toString() ?: "--", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
+                Spacer(Modifier.width(6.dp))
+                Text("bpm", color = Palette.Muted, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Spacer(Modifier.weight(1f))
+                Text(
+                    s.hrLatestTime?.let { "at ${Format.clock(it)}" } ?: "",
+                    color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            HrChart(s.hrToday, Modifier.fillMaxWidth().height(90.dp))
+            Spacer(Modifier.height(12.dp))
+            StatGrid {
+                MiniValue(Modifier.weight(1f), s.restingHr?.toString() ?: "--", "resting")
+                MiniValue(Modifier.weight(1f), s.hrMin?.toString() ?: "--", "24h low")
+                MiniValue(Modifier.weight(1f), s.hrAvg?.toString() ?: "--", "24h avg")
+                MiniValue(Modifier.weight(1f), s.hrMax?.toString() ?: "--", "24h high")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrChart(points: List<HrPoint>, modifier: Modifier) {
+    if (points.size < 2) {
+        Box(modifier.clip(RoundedCornerShape(12.dp)).background(Palette.CardHigh), contentAlignment = Alignment.Center) {
+            Text("No heart-rate samples in the last 24 h", color = Palette.Muted, fontSize = 12.sp)
+        }
+        return
+    }
+    Canvas(modifier) {
+        val minT = points.first().time.toFloat()
+        val maxT = points.last().time.toFloat()
+        val lo = (points.minOf { it.bpm } - 5).toFloat()
+        val hi = (points.maxOf { it.bpm } + 5).toFloat()
+        fun x(t: Long) = (t - minT) / (maxT - minT).coerceAtLeast(1f) * size.width
+        fun y(b: Long) = size.height - (b - lo) / (hi - lo).coerceAtLeast(1f) * size.height
+        val line = Path()
+        points.forEachIndexed { i, p -> if (i == 0) line.moveTo(x(p.time), y(p.bpm)) else line.lineTo(x(p.time), y(p.bpm)) }
+        val fill = Path().apply {
+            addPath(line)
+            lineTo(x(points.last().time), size.height)
+            lineTo(x(points.first().time), size.height)
+            close()
+        }
+        drawPath(fill, Palette.Heart.copy(alpha = 0.15f))
+        drawPath(line, Palette.Heart, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+private fun SleepCard(s: HealthSnapshot) {
+    Card {
+        Column {
+            Label("Last sleep", Palette.Sleep)
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(Format.hm(s.sleepMinutes), fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
+                Spacer(Modifier.weight(1f))
+                if (s.sleepStart != null) {
+                    Text(
+                        "${Format.clock(s.sleepStart)} – ${Format.clock(s.sleepEnd)}",
+                        color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+            }
+            val stages = listOf(
+                Triple("Deep", s.deepMinutes ?: 0L, Palette.Deep),
+                Triple("Light", s.lightMinutes ?: 0L, Palette.Light),
+                Triple("REM", s.remMinutes ?: 0L, Palette.Rem),
+                Triple("Awake", s.awakeMinutes ?: 0L, Palette.Awake),
+            )
+            val total = stages.sumOf { it.second }
+            if (total > 0) {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
+                    stages.filter { it.second > 0 }.forEach { (_, mins, color) ->
+                        Box(Modifier.weight(mins.toFloat()).fillMaxHeight().background(color))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    stages.forEach { (name, mins, color) ->
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                                Spacer(Modifier.width(4.dp))
+                                Text(name, color = Palette.Muted, fontSize = 12.sp)
+                            }
+                            Text(Format.hm(mins), color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            } else if (s.sleepMinutes == null) {
+                Text("No sleep recorded in the last 36 h", color = Palette.Muted, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallStat(title: String, value: String, sub: String, color: Color, modifier: Modifier) {
+    Box(modifier.clip(RoundedCornerShape(24.dp)).background(Palette.Card).padding(18.dp)) {
+        Column {
+            Label(title, color)
+            Spacer(Modifier.height(10.dp))
+            Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
+            Text(sub, color = Palette.Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun WeekCard(days: List<DaySteps>, goal: Long) {
+    Card {
+        Column {
+            Label("Steps · last 7 days", Palette.Steps)
+            Spacer(Modifier.height(14.dp))
+            if (days.isEmpty()) {
+                Text("No step history yet", color = Palette.Muted, fontSize = 13.sp)
+                return@Column
+            }
+            val max = maxOf(days.maxOf { it.steps }, goal).toFloat().coerceAtLeast(1f)
+            Row(
+                Modifier.fillMaxWidth().height(120.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                days.forEachIndexed { i, d ->
+                    val isToday = i == days.lastIndex
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Canvas(Modifier.fillMaxWidth().height(96.dp)) {
+                            val h = size.height * (d.steps / max)
+                            val goalY = size.height - size.height * (goal / max)
+                            drawRoundRect(
+                                color = if (d.steps >= goal) Palette.Steps else if (isToday) Palette.Steps.copy(alpha = 0.7f) else Palette.Track,
+                                topLeft = Offset(0f, size.height - h),
+                                size = Size(size.width, h),
+                                cornerRadius = CornerRadius(6.dp.toPx()),
+                            )
+                            drawLine(Palette.Muted.copy(alpha = 0.4f), Offset(0f, goalY), Offset(size.width, goalY), 1.dp.toPx())
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(d.label, color = if (isToday) Palette.Text else Palette.Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    watchOnly: Boolean,
+    goal: Long,
+    onWatchOnlyChange: (Boolean) -> Unit,
+    onGoalChange: (Long) -> Unit,
+) {
+    Card {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Label("Settings", Palette.Muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Only watch data", color = Palette.Text, fontSize = 15.sp)
+                    Text(
+                        if (watchOnly) "Showing data written by Nothing X" else "Showing data from all apps in Health Connect",
+                        color = Palette.Muted, fontSize = 12.sp,
+                    )
+                }
+                Switch(
+                    checked = watchOnly, onCheckedChange = onWatchOnlyChange,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Palette.Steps, checkedThumbColor = Palette.Bg),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Daily step goal", color = Palette.Text, fontSize = 15.sp)
+                    Text(Format.number(goal), color = Palette.Muted, fontSize = 12.sp)
+                }
+                FilledTonalButton(onClick = { onGoalChange((goal - 500).coerceAtLeast(1000)) }) { Text("−") }
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(onClick = { onGoalChange((goal + 500).coerceAtMost(50_000)) }) { Text("+") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyNotice(watchOnly: Boolean) {
+    Card {
+        Column {
+            Text("No watch data found yet", color = Palette.Text, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (watchOnly) "Open Nothing X so it syncs your watch, then pull down to refresh. " +
+                    "You can also turn off \"Only watch data\" below to see data from other apps."
+                else "Open Nothing X so it syncs your watch, then pull down to refresh.",
+                color = Palette.Muted, fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BackgroundNotice(onFix: () -> Unit) {
+    Card {
+        Column {
+            Text("Some access is turned off", color = Palette.Text, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Allow background access so widgets update while the app is closed, and past data so Trends can show more than 30 days.",
+                color = Palette.Muted, fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            FilledTonalButton(onClick = onFix) { Text("Allow") }
+        }
+    }
+}
+
+/** Lays stats out two per row so they never squeeze, even with a large system font. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StatGrid(columns: Int = 2, content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        maxItemsInEachRow = columns,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
