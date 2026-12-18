@@ -53,26 +53,45 @@ import com.watchhub.app.sync.SyncWorker
 import com.watchhub.app.ui.Dashboard
 import com.watchhub.app.ui.Palette
 import com.watchhub.app.ui.WatchHubTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 
 class MainActivity : ComponentActivity() {
+    /** Counts "Sync watch" requests from the app shortcut (or any intent with [ACTION_SYNC_WATCH]). */
+    private val syncRequests = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null && intent?.action == ACTION_SYNC_WATCH) syncRequests.intValue++
         setContent {
             WatchHubTheme {
                 Box(Modifier.fillMaxSize().background(Palette.Bg).safeDrawingPadding()) {
-                    AppScreen()
+                    AppScreen(syncRequests.intValue)
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_SYNC_WATCH) syncRequests.intValue++
+    }
+
+    companion object {
+        const val ACTION_SYNC_WATCH = "com.watchhub.app.action.SYNC_WATCH"
+    }
 }
+
+/** How long Nothing X stays open so it can sync the watch. */
+private const val WATCH_SYNC_MS = 6_000L
 
 private enum class Stage { Checking, Unavailable, NeedsPermission, Ready }
 
 @Composable
-private fun AppScreen() {
+private fun AppScreen(syncRequests: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { HealthRepository(context) }
@@ -84,12 +103,68 @@ private fun AppScreen() {
     var backgroundAllowed by remember { mutableStateOf(true) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
+    var syncing by remember { mutableStateOf(false) }
+
+    suspend fun reload() {
+        refreshing = true
+        Refresher.refresh(context)?.let { snapshot = it }
+        backgroundAllowed = runCatching { repo.hasAllPermissions() }.getOrDefault(false)
+        refreshing = false
+    }
+
     fun refresh() {
+        scope.launch { reload() }
+    }
+
+    /**
+     * Nothing X has no public "sync now" command, but opening it makes it sync the watch and write
+     * to Health Connect within a few seconds. So: open Nothing X, then come back to Watch Hub.
+     */
+    fun syncWatch() {
+        val launch = context.packageManager.getLaunchIntentForPackage(HealthRepository.WATCH_PACKAGE)
+        if (launch == null) {
+            refresh()
+            return
+        }
+        syncing = true
+        context.startActivity(launch)
         scope.launch {
-            refreshing = true
-            Refresher.refresh(context)?.let { snapshot = it }
-            backgroundAllowed = runCatching { repo.hasAllPermissions() }.getOrDefault(false)
-            refreshing = false
+            delay(WATCH_SYNC_MS)
+            // Bring Watch Hub back. Android allows this because the app started an activity seconds ago;
+            // if it is ever blocked, the user just switches back and ON_RESUME below finishes the job.
+            runCatching {
+                context.startActivity(
+                    Intent(context, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                )
+            }
+        }
+    }
+
+    // "Sync watch" from the app shortcut: run once per request, as soon as permissions are known.
+    var handledSyncRequests by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(syncRequests, stage) {
+        if (stage == Stage.Ready && syncRequests > handledSyncRequests) {
+            handledSyncRequests = syncRequests
+            syncWatch()
+        }
+    }
+
+    // Reload whenever Watch Hub comes back to the screen. After a sync, reload a few more times
+    // because Nothing X can still be writing for several seconds.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (stage != Stage.Ready) return@LifecycleEventEffect
+        if (syncing) {
+            scope.launch {
+                reload()
+                delay(4_000)
+                reload()
+                delay(6_000)
+                reload()
+                syncing = false
+            }
+        } else {
+            refresh()
         }
     }
 
@@ -148,6 +223,8 @@ private fun AppScreen() {
                         watchOnly = watchOnly,
                         backgroundAllowed = backgroundAllowed,
                         onRefresh = ::refresh,
+                        syncing = syncing,
+                        onSyncWatch = ::syncWatch,
                         onWatchOnlyChange = {
                             watchOnly = it
                             SnapshotStore.setWatchOnly(context, it)

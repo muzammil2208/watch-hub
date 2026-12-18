@@ -1,6 +1,11 @@
 package com.watchhub.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,10 +29,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -59,6 +64,8 @@ fun Dashboard(
     watchOnly: Boolean,
     backgroundAllowed: Boolean,
     onRefresh: () -> Unit,
+    syncing: Boolean,
+    onSyncWatch: () -> Unit,
     onWatchOnlyChange: (Boolean) -> Unit,
     onGoalChange: (Long) -> Unit,
     onFixPermissions: () -> Unit,
@@ -70,7 +77,7 @@ fun Dashboard(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { Header(snapshot, onRefresh) }
+            item { Header(snapshot, syncing, onSyncWatch) }
             if (!snapshot.hasAnyData && snapshot.fetchedAt > 0) {
                 item { EmptyNotice(watchOnly) }
             }
@@ -110,23 +117,30 @@ fun Dashboard(
 }
 
 @Composable
-private fun Header(s: HealthSnapshot, onRefresh: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text("Watch Hub", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val fresh = s.lastWatchData != null &&
-                    System.currentTimeMillis() - s.lastWatchData < 2 * 60 * 60 * 1000
-                Box(Modifier.size(8.dp).clip(CircleShape).background(if (fresh) Palette.Steps else Palette.Muted))
+private fun Header(s: HealthSnapshot, syncing: Boolean, onSyncWatch: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Watch Hub", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Text, modifier = Modifier.weight(1f))
+            FilledTonalButton(onClick = onSyncWatch, enabled = !syncing) {
+                if (syncing) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.Text)
+                } else {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    "CMF Watch Pro 2 · data from ${Format.ago(s.lastWatchData)}",
-                    color = Palette.Muted, fontSize = 13.sp,
-                )
+                Text(if (syncing) "Syncing" else "Sync watch")
             }
         }
-        IconButton(onClick = onRefresh) {
-            Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = Palette.Text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val fresh = s.lastWatchData != null &&
+                System.currentTimeMillis() - s.lastWatchData < 2 * 60 * 60 * 1000
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (fresh) Palette.Steps else Palette.Muted))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (syncing) "Syncing with your watch through Nothing X…"
+                else "CMF Watch Pro 2 · data from ${Format.ago(s.lastWatchData)}",
+                color = Palette.Muted, fontSize = 13.sp,
+            )
         }
     }
 }
@@ -332,6 +346,7 @@ private fun WeekCard(days: List<DaySteps>, goal: Long) {
                 return@Column
             }
             val max = maxOf(days.maxOf { it.steps }, goal).toFloat().coerceAtLeast(1f)
+            var picked by remember(days.size) { mutableStateOf<Int?>(null) }
             Row(
                 Modifier.fillMaxWidth().height(120.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -339,7 +354,15 @@ private fun WeekCard(days: List<DaySteps>, goal: Long) {
             ) {
                 days.forEachIndexed { i, d ->
                     val isToday = i == days.lastIndex
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val isPicked = picked == i
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isPicked) Palette.Text.copy(alpha = 0.10f) else Color.Transparent)
+                            .clickable { picked = if (isPicked) null else i },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Canvas(Modifier.fillMaxWidth().height(96.dp)) {
                             val h = size.height * (d.steps / max)
                             val goalY = size.height - size.height * (goal / max)
@@ -352,10 +375,20 @@ private fun WeekCard(days: List<DaySteps>, goal: Long) {
                             drawLine(Palette.Muted.copy(alpha = 0.4f), Offset(0f, goalY), Offset(size.width, goalY), 1.dp.toPx())
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text(d.label, color = if (isToday) Palette.Text else Palette.Muted, fontSize = 11.sp)
+                        Text(d.label, color = if (isToday || isPicked) Palette.Text else Palette.Muted, fontSize = 11.sp)
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            val p = picked?.let { days.getOrNull(it) }
+            Text(
+                if (p == null) "Tap a bar to see that day's exact steps"
+                else "${if (picked == days.lastIndex) "Today" else if (picked == days.lastIndex - 1) "Yesterday" else p.label} · " +
+                    "${Format.number(p.steps)} steps · ${p.steps * 100 / goal.coerceAtLeast(1)}% of goal",
+                color = if (p == null) Palette.Muted else Palette.Text,
+                fontSize = if (p == null) 12.sp else 14.sp,
+                fontWeight = if (p == null) FontWeight.Normal else FontWeight.SemiBold,
+            )
         }
     }
 }

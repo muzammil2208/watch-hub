@@ -17,8 +17,12 @@ Health Connect; Watch Hub only **reads** it. Nothing leaves the phone.
   last sleep with stages, SpO2, VO2 max, 7-day steps chart.
 - **Trends** (7 / 30 / 90 days): plain-language insights, steps per day with goal streaks, steps by hour of day,
   resting vs. average heart rate, sleep duration / bedtime regularity / stages, distance, calories, SpO2.
+  Tap or drag across any chart to see a single day's exact numbers (on Today, tap a bar in the 7-day chart).
 - **Widgets**: Summary (4x2), Steps (2x2), Heart rate (2x2). Refresh about every 15 minutes in the background
   and fit their text to the widget size and system font size.
+- **Sync watch** (header button, or long-press the app icon): Nothing X has no public "sync now" command, but
+  opening it makes it sync the watch. Watch Hub opens Nothing X for 6 seconds, comes back on its own, and reloads
+  a few times while the last writes land. Watch Hub also reloads every time it comes back to the screen.
 - **Only watch data** switch: count only what Nothing X wrote, or everything in Health Connect.
 
 ## Data corrections

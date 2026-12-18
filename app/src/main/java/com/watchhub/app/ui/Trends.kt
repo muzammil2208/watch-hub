@@ -1,6 +1,12 @@
 package com.watchhub.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.MutableState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +70,9 @@ fun TrendsScreen(watchOnly: Boolean, goal: Long, reloadKey: Long, modifier: Modi
     var range by rememberSaveable { mutableIntStateOf(7) }
     var data by remember { mutableStateOf<Analytics?>(null) }
     var loading by remember { mutableStateOf(true) }
+    // The day tapped in any chart; the same day is highlighted in all of them.
+    val selected = remember(range) { mutableStateOf<Int?>(null) }
+    val selectedHour = remember(range) { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(range, watchOnly, goal, reloadKey) {
         loading = true
@@ -118,10 +127,10 @@ fun TrendsScreen(watchOnly: Boolean, goal: Long, reloadKey: Long, modifier: Modi
             return@LazyColumn
         }
         item { InsightsCard(a.insights()) }
-        item { StepsTrendCard(a) }
-        if (a.peakHour != null) item { HourlyCard(a.hourlySteps, a.peakHour!!, a.rangeDays) }
-        item { HeartTrendCard(a) }
-        item { SleepTrendCard(a) }
+        item { StepsTrendCard(a, selected) }
+        if (a.peakHour != null) item { HourlyCard(a.hourlySteps, a.peakHour!!, a.rangeDays, selectedHour) }
+        item { HeartTrendCard(a, selected) }
+        item { SleepTrendCard(a, selected) }
         item {
             Card {
                 Column {
@@ -176,8 +185,78 @@ private fun AxisLabels(days: List<DayStat>) {
     }
 }
 
+/**
+ * Tap (or drag across) a chart to pick one of [count] slots. Tapping the picked slot again clears it.
+ * [centered]: slots are points spread edge to edge (line chart) rather than equal-width bars.
+ */
+private fun Modifier.pickSlot(count: Int, state: MutableState<Int?>, centered: Boolean = false): Modifier =
+    pointerInput(count, centered) {
+        fun slot(x: Float): Int {
+            val w = size.width.toFloat().coerceAtLeast(1f)
+            val i = if (centered) (x / w * (count - 1)).roundToInt() else (x / w * count).toInt()
+            return i.coerceIn(0, (count - 1).coerceAtLeast(0))
+        }
+        detectTapGestures { pos ->
+            val i = slot(pos.x)
+            state.value = if (state.value == i) null else i
+        }
+    }.pointerInput(count, centered) {
+        detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            val w = size.width.toFloat().coerceAtLeast(1f)
+            val x = change.position.x.coerceIn(0f, w - 1f)
+            state.value = (if (centered) (x / w * (count - 1)).roundToInt() else (x / w * count).toInt())
+                .coerceIn(0, (count - 1).coerceAtLeast(0))
+        }
+    }
+
+private fun dayName(d: DayStat): String {
+    val today = java.time.LocalDate.now()
+    return when (d.date) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> Analytics.fmtDay(d.date)
+    }
+}
+
+/** Exact numbers for the picked day, or a hint when nothing is picked. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StepsTrendCard(a: Analytics) {
+private fun DayDetail(title: String?, color: Color, values: List<Pair<String, String>>, hint: String = "Tap a bar to see that day's exact numbers") {
+    Spacer(Modifier.height(12.dp))
+    if (title == null) {
+        Text(hint, color = Palette.Muted, fontSize = 12.sp)
+        return
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.CardHigh).padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(8.dp))
+            Text(title, color = Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(8.dp))
+        StatGrid {
+            values.forEach { (v, unit) -> MiniValue(Modifier.weight(1f), v, unit) }
+        }
+    }
+}
+
+/** Light column behind the picked bar. */
+private fun DrawScope.highlightSlot(index: Int?, count: Int) {
+    if (index == null || count <= 0) return
+    val w = size.width / count
+    drawRoundRect(
+        Palette.Text.copy(alpha = 0.10f),
+        topLeft = Offset(index * w, 0f),
+        size = Size(w, size.height),
+        cornerRadius = CornerRadius(4.dp.toPx()),
+    )
+}
+
+@Composable
+private fun StepsTrendCard(a: Analytics, selected: MutableState<Int?>) {
     Card {
         Column {
             Label("Steps", Palette.Steps)
@@ -191,8 +270,10 @@ private fun StepsTrendCard(a: Analytics) {
             Spacer(Modifier.height(14.dp))
             val values = a.days.map { (it.steps ?: 0L).toFloat() }
             val max = maxOf(values.maxOrNull() ?: 0f, a.goal.toFloat()).coerceAtLeast(1f)
-            Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+            val sel = selected.value?.takeIf { it < values.size }
+            Canvas(Modifier.fillMaxWidth().height(120.dp).pickSlot(values.size, selected)) {
                 val n = values.size
+                highlightSlot(sel, n)
                 val gap = if (n > 40) 1.dp.toPx() else 3.dp.toPx()
                 val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1f)
                 values.forEachIndexed { i, v ->
@@ -209,6 +290,16 @@ private fun StepsTrendCard(a: Analytics) {
             }
             Spacer(Modifier.height(6.dp))
             AxisLabels(a.days)
+            val d = sel?.let { a.days[it] }
+            DayDetail(
+                d?.let(::dayName), Palette.Steps,
+                if (d == null) emptyList() else listOf(
+                    Format.number(d.steps ?: 0) to "steps",
+                    "${((d.steps ?: 0) * 100 / a.goal.coerceAtLeast(1))}%" to "of ${Format.number(a.goal)} goal",
+                    Format.oneDecimal(d.distanceKm) to "km",
+                    Format.whole(d.kcal) to "active kcal",
+                ),
+            )
             val wd = a.weekdayAvg
             val we = a.weekendAvg
             if (wd != null && we != null && a.rangeDays >= 14) {
@@ -224,7 +315,7 @@ private fun StepsTrendCard(a: Analytics) {
 }
 
 @Composable
-private fun HourlyCard(hourly: List<Double>, peak: Int, rangeDays: Int) {
+private fun HourlyCard(hourly: List<Double>, peak: Int, rangeDays: Int, selectedHour: MutableState<Int?>) {
     Card {
         Column {
             Label("When you move", Palette.Steps)
@@ -235,7 +326,9 @@ private fun HourlyCard(hourly: List<Double>, peak: Int, rangeDays: Int) {
             )
             Spacer(Modifier.height(12.dp))
             val max = (hourly.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
-            Canvas(Modifier.fillMaxWidth().height(90.dp)) {
+            val selH = selectedHour.value?.takeIf { it < hourly.size }
+            Canvas(Modifier.fillMaxWidth().height(90.dp).pickSlot(hourly.size, selectedHour)) {
+                highlightSlot(selH, hourly.size)
                 val gap = 2.dp.toPx()
                 val w = (size.width - gap * 23) / 24
                 hourly.forEachIndexed { h, v ->
@@ -254,12 +347,17 @@ private fun HourlyCard(hourly: List<Double>, peak: Int, rangeDays: Int) {
                     Text(it, color = Palette.Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                 }
             }
+            DayDetail(
+                selH?.let { "${Analytics.hourLabel(it)} – ${Analytics.hourLabel((it + 1) % 24)}" }, Palette.Steps,
+                selH?.let { listOf(Format.number(hourly[it].roundToInt().toLong()) to "steps on average") } ?: emptyList(),
+                hint = "Tap a bar to see that hour's average",
+            )
         }
     }
 }
 
 @Composable
-private fun HeartTrendCard(a: Analytics) {
+private fun HeartTrendCard(a: Analytics, selected: MutableState<Int?>) {
     Card {
         Column {
             Label("Heart rate", Palette.Heart)
@@ -280,8 +378,10 @@ private fun HeartTrendCard(a: Analytics) {
             } else {
                 val lo = all.min() - 4
                 val hi = all.max() + 4
-                Canvas(Modifier.fillMaxWidth().height(110.dp)) {
+                val sel = selected.value?.takeIf { it < a.days.size }
+                Canvas(Modifier.fillMaxWidth().height(110.dp).pickSlot(a.days.size, selected, centered = true)) {
                     fun x(i: Int) = if (a.days.size <= 1) 0f else i * size.width / (a.days.size - 1)
+                    if (sel != null) drawLine(Palette.Text.copy(alpha = 0.35f), Offset(x(sel), 0f), Offset(x(sel), size.height), 1.5.dp.toPx())
                     fun y(v: Float) = size.height - (v - lo) / (hi - lo) * size.height
                     fun line(values: List<Float?>, color: Color, width: Float) {
                         val p = Path()
@@ -304,13 +404,25 @@ private fun HeartTrendCard(a: Analytics) {
                     Spacer(Modifier.width(16.dp))
                     Legend(Palette.Heart.copy(alpha = 0.35f), "Daily average")
                 }
+                val d = sel?.let { a.days[it] }
+                DayDetail(
+                    d?.let(::dayName), Palette.Heart,
+                    if (d == null) emptyList() else listOf(
+                        (d.restingHr?.toString() ?: "--") to "resting bpm",
+                        (d.hrAvg?.toString() ?: "--") to "average bpm",
+                        (d.hrMin?.toString() ?: "--") to "lowest bpm",
+                        (d.hrMax?.toString() ?: "--") to "highest bpm",
+                        (d.spo2?.let { Format.whole(it) + "%" } ?: "--") to "SpO2",
+                    ),
+                    hint = "Tap the chart to see that day's exact numbers",
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SleepTrendCard(a: Analytics) {
+private fun SleepTrendCard(a: Analytics, selected: MutableState<Int?>) {
     Card {
         Column {
             Label("Sleep", Palette.Sleep)
@@ -329,8 +441,10 @@ private fun SleepTrendCard(a: Analytics) {
             val maxMin = (a.days.maxOf { d ->
                 maxOf(d.sleepMinutes ?: 0L, d.deepMinutes + d.lightMinutes + d.remMinutes + d.awakeMinutes)
             }).coerceAtLeast(60).toFloat()
-            Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+            val sel = selected.value?.takeIf { it < a.days.size }
+            Canvas(Modifier.fillMaxWidth().height(120.dp).pickSlot(a.days.size, selected)) {
                 val n = a.days.size
+                highlightSlot(sel, n)
                 val gap = if (n > 40) 1.dp.toPx() else 3.dp.toPx()
                 val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1f)
                 a.days.forEachIndexed { i, d ->
@@ -359,6 +473,23 @@ private fun SleepTrendCard(a: Analytics) {
             }
             Spacer(Modifier.height(6.dp))
             AxisLabels(a.days)
+            val d = sel?.let { a.days[it] }
+            DayDetail(
+                d?.let { if (it.date == java.time.LocalDate.now()) "Last night" else "Night ending " + Analytics.fmtDay(it.date) }, Palette.Sleep,
+                if (d == null) emptyList() else buildList {
+                    add(Format.hm(d.sleepMinutes) to "asleep")
+                    add(
+                        (if (d.bedtimeOffset != null && d.wakeMinutes != null)
+                            "${Analytics.bedtimeLabel(d.bedtimeOffset)}–${Analytics.clockLabel(d.wakeMinutes)}" else "--") to "in bed",
+                    )
+                    if (d.deepMinutes + d.lightMinutes + d.remMinutes + d.awakeMinutes > 0) {
+                        add(Format.hm(d.deepMinutes) to "deep")
+                        add(Format.hm(d.lightMinutes) to "light")
+                        add(Format.hm(d.remMinutes) to "REM")
+                        add(Format.hm(d.awakeMinutes) to "awake")
+                    }
+                },
+            )
             val shares = a.stageShares
             if (shares.size == 4) {
                 Spacer(Modifier.height(12.dp))
