@@ -29,6 +29,8 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.watchhub.app.ui.TrendsScreen
+import com.watchhub.app.ui.AddStepsDialog
+import com.watchhub.app.data.ManualSteps
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,6 +106,7 @@ private fun AppScreen(syncRequests: Int) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     var syncing by remember { mutableStateOf(false) }
+    var showAddSteps by remember { mutableStateOf(false) }
 
     suspend fun reload() {
         refreshing = true
@@ -178,6 +181,18 @@ private fun AppScreen(syncRequests: Int) {
         }
     }
 
+    // Adding steps needs write access, asked for only when the user first adds steps.
+    val writeLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) { granted -> if (ManualSteps.WRITE_PERMISSION in granted) showAddSteps = true }
+
+    fun addSteps() {
+        scope.launch {
+            if (runCatching { ManualSteps(context).canWrite() }.getOrDefault(false)) showAddSteps = true
+            else writeLauncher.launch(setOf(ManualSteps.WRITE_PERMISSION))
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) { scope.launch { checkPermissions() } }
@@ -215,6 +230,9 @@ private fun AppScreen(syncRequests: Int) {
         ) { permissionLauncher.launch(HealthRepository.ALL_PERMISSIONS) }
 
         Stage.Ready -> Column(Modifier.fillMaxSize()) {
+            if (showAddSteps) {
+                AddStepsDialog(onDismiss = { showAddSteps = false }, onChanged = ::refresh)
+            }
             Box(Modifier.weight(1f)) {
                 if (tab == 0) {
                     Dashboard(
@@ -225,6 +243,7 @@ private fun AppScreen(syncRequests: Int) {
                         onRefresh = ::refresh,
                         syncing = syncing,
                         onSyncWatch = ::syncWatch,
+                        onAddSteps = ::addSteps,
                         onWatchOnlyChange = {
                             watchOnly = it
                             SnapshotStore.setWatchOnly(context, it)

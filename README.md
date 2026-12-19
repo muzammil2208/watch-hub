@@ -9,7 +9,7 @@ Watch ──Bluetooth──▶ Nothing X ──writes──▶ Health Connect �
 ```
 
 Watch Hub does not talk to the watch directly. The Nothing X app syncs the watch and writes its data into
-Health Connect; Watch Hub only **reads** it. Nothing leaves the phone.
+Health Connect; Watch Hub **reads** it. The only thing it writes is steps you add by hand. Nothing leaves the phone.
 
 ## Features
 
@@ -23,6 +23,9 @@ Health Connect; Watch Hub only **reads** it. Nothing leaves the phone.
 - **Sync watch** (header button, or long-press the app icon): Nothing X has no public "sync now" command, but
   opening it makes it sync the watch. Watch Hub opens Nothing X for 6 seconds, comes back on its own, and reloads
   a few times while the last writes land. Watch Hub also reloads every time it comes back to the screen.
+- **Add steps** (Steps card on Today): for walks the watch missed. Saved in Health Connect as manual-entry step
+  records owned by Watch Hub, added on top of the watch's steps everywhere (Today, Trends, widgets), and listed
+  for 7 days in the dialog so they can be deleted. Asks for step write access the first time.
 - **Only watch data** switch: count only what Nothing X wrote, or everything in Health Connect.
 
 ## Data corrections

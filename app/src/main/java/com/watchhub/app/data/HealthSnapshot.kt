@@ -19,6 +19,8 @@ data class HealthSnapshot(
     /** Time of the newest record written by the watch app, i.e. the last watch sync we can see. */
     val lastWatchData: Long? = null,
     val stepsToday: Long? = null,
+    /** Part of [stepsToday] that was added by hand. */
+    val manualStepsToday: Long = 0,
     val stepsGoal: Long = DEFAULT_STEPS_GOAL,
     val distanceKm: Double? = null,
     val totalKcal: Double? = null,
@@ -51,6 +53,7 @@ data class HealthSnapshot(
         put("fetchedAt", fetchedAt)
         putOpt("lastWatchData", lastWatchData)
         putOpt("stepsToday", stepsToday)
+        put("manualStepsToday", manualStepsToday)
         put("stepsGoal", stepsGoal)
         putOpt("distanceKm", distanceKm)
         putOpt("totalKcal", totalKcal)
@@ -100,6 +103,7 @@ data class HealthSnapshot(
                 fetchedAt = o.optLong("fetchedAt"),
                 lastWatchData = long("lastWatchData"),
                 stepsToday = long("stepsToday"),
+                manualStepsToday = o.optLong("manualStepsToday", 0L),
                 stepsGoal = o.optLong("stepsGoal", DEFAULT_STEPS_GOAL),
                 distanceKm = dbl("distanceKm"),
                 totalKcal = dbl("totalKcal"),

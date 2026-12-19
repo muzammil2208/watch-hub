@@ -67,16 +67,16 @@ class HealthRepository(context: Context) {
         // Watch-only: count from the watch's own records with re-sync duplicates removed (matches Nothing X).
         // All apps: let Health Connect merge sources by its priority order.
         val weekStart = today.minusDays(6)
+        val stepsFrom = weekStart.atStartOfDay(zone).minusDays(1).toInstant()
+        // Steps added by hand in Watch Hub: counted on top of the watch's, never de-duplicated against them.
+        val manual = safe("manual steps") {
+            ManualSteps.readRecords(client, stepsFrom, now, appContext.packageName)
+        } ?: emptyList()
         val watchSteps: List<StepsRecord>? = if (watchOnly) safe("steps") {
-            StepMath.dedupe(
-                readAll(
-                    StepsRecord::class,
-                    TimeRangeFilter.between(weekStart.atStartOfDay(zone).minusDays(1).toInstant(), now),
-                    origins,
-                )
-            )
+            StepMath.dedupe(readAll(StepsRecord::class, TimeRangeFilter.between(stepsFrom, now), origins)) + manual
         } else null
         val steps = if (watchSteps != null) StepMath.sum(watchSteps, startOfDay, now) else aggregate(StepsRecord.COUNT_TOTAL)
+        val manualToday = StepMath.sum(manual, startOfDay, now)
         // Height sets the stride used to turn steps into distance.
         val heightCm = safe("height") {
             latest(HeightRecord::class, now.minus(Duration.ofDays(3650)), now, emptySet())?.height?.inMeters?.times(100)
@@ -163,6 +163,7 @@ class HealthRepository(context: Context) {
             fetchedAt = System.currentTimeMillis(),
             lastWatchData = lastWatchData,
             stepsToday = steps,
+            manualStepsToday = manualToday,
             stepsGoal = stepsGoal,
             distanceKm = distanceKm,
             totalKcal = totalKcal,

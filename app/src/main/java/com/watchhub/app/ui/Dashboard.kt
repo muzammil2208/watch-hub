@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +67,7 @@ fun Dashboard(
     onRefresh: () -> Unit,
     syncing: Boolean,
     onSyncWatch: () -> Unit,
+    onAddSteps: () -> Unit,
     onWatchOnlyChange: (Boolean) -> Unit,
     onGoalChange: (Long) -> Unit,
     onFixPermissions: () -> Unit,
@@ -84,7 +86,7 @@ fun Dashboard(
             if (!backgroundAllowed) {
                 item { BackgroundNotice(onFixPermissions) }
             }
-            item { StepsCard(snapshot) }
+            item { StepsCard(snapshot, onAddSteps) }
             item { HeartCard(snapshot) }
             item { SleepCard(snapshot) }
             item {
@@ -169,8 +171,9 @@ internal fun Label(text: String, color: Color) {
 }
 
 @Composable
-private fun StepsCard(s: HealthSnapshot) {
+private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit) {
     Card {
+      Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Label("Steps today", Palette.Steps)
@@ -189,6 +192,19 @@ private fun StepsCard(s: HealthSnapshot) {
                 Text("${(progress * 100).toInt()}%", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             }
         }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (s.manualStepsToday > 0) "Includes ${Format.number(s.manualStepsToday)} added by hand" else "Watch missed a walk?",
+                color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f),
+            )
+            FilledTonalButton(onClick = onAddSteps) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add steps")
+            }
+        }
+      }
     }
 }
 

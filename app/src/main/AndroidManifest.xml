@@ -3,6 +3,8 @@
 
     <!-- Health Connect read permissions: data the watch (via Nothing X) writes -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <!-- Only to save steps the user adds by hand -->
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />

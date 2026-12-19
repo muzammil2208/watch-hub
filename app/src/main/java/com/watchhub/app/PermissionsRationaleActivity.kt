@@ -35,8 +35,9 @@ class PermissionsRationaleActivity : ComponentActivity() {
                         "Watch Hub reads the health data your watch saves in Health Connect " +
                             "(steps, distance, calories, heart rate, sleep, blood oxygen and VO2 max) " +
                             "to show it in the app and in home screen widgets.\n\n" +
-                            "It only reads data. It never writes, changes or deletes anything in Health Connect, " +
-                            "and it does not send your data anywhere: everything stays on this phone.\n\n" +
+                            "It reads your data and never changes or deletes what other apps saved. The only thing it writes " +
+                            "is steps you add by hand, which you can delete again from Watch Hub or Health Connect. " +
+                            "It does not send your data anywhere: everything stays on this phone.\n\n" +
                             "Background access lets the widgets refresh about every 15 minutes while the app is closed.",
                         color = Palette.Muted, fontSize = 15.sp,
                     )
