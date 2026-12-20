@@ -3,3 +3,6 @@ build/
 local.properties
 .idea/
 *.iml
+
+# Watch face files are kept on the phone only (faces made by Nothing are not ours to publish).
+*.bin

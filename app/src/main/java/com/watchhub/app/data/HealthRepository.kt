@@ -55,7 +55,7 @@ class HealthRepository(context: Context) {
         val now = Instant.now()
         val today = LocalDate.now(zone)
         val startOfDay = today.atStartOfDay(zone).toInstant()
-        val origins = if (watchOnly) setOf(DataOrigin(WATCH_PACKAGE)) else emptySet()
+        val origins = if (watchOnly) watchOrigins(appContext) else emptySet()
         val todayRange = TimeRangeFilter.between(startOfDay, now)
 
         suspend fun <T : Any> aggregate(metric: AggregateMetric<T>): T? = safe(metric.toString()) {
@@ -73,7 +73,9 @@ class HealthRepository(context: Context) {
             ManualSteps.readRecords(client, stepsFrom, now, appContext.packageName)
         } ?: emptyList()
         val watchSteps: List<StepsRecord>? = if (watchOnly) safe("steps") {
-            StepMath.dedupe(readAll(StepsRecord::class, TimeRangeFilter.between(stepsFrom, now), origins)) + manual
+            StepMath.dedupe(
+                readAll(StepsRecord::class, TimeRangeFilter.between(stepsFrom, now), origins).filterNot(ManualSteps::isManual)
+            ) + manual
         } else null
         val steps = if (watchSteps != null) StepMath.sum(watchSteps, startOfDay, now) else aggregate(StepsRecord.COUNT_TOTAL)
         val manualToday = StepMath.sum(manual, startOfDay, now)
@@ -151,7 +153,7 @@ class HealthRepository(context: Context) {
 
         // When did the watch app last write anything? Tells the user how fresh the data is.
         val lastWatchData = safe("last sync") {
-            val watch = setOf(DataOrigin(WATCH_PACKAGE))
+            val watch = watchOrigins(appContext)
             val from = now.minus(Duration.ofDays(3))
             listOfNotNull(
                 latest(HeartRateRecord::class, from, now, watch)?.endTime,
@@ -249,6 +251,13 @@ class HealthRepository(context: Context) {
 
         /** Nothing X: the app the CMF Watch Pro 2 syncs through. */
         const val WATCH_PACKAGE = "com.nothing.smartcenter"
+
+        /**
+         * Apps whose records count as "watch data": Nothing X, and Watch Hub itself for data synced
+         * straight from the watch. Watch Hub's manual step entries are told apart by recording method.
+         */
+        fun watchOrigins(context: Context): Set<DataOrigin> =
+            setOf(DataOrigin(WATCH_PACKAGE), DataOrigin(context.packageName))
 
         const val BACKGROUND_PERMISSION = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
         const val HISTORY_PERMISSION = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY

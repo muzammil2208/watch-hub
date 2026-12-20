@@ -1,6 +1,8 @@
 package com.watchhub.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -122,7 +124,7 @@ fun Dashboard(
 private fun Header(s: HealthSnapshot, syncing: Boolean, onSyncWatch: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Watch Hub", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Text, modifier = Modifier.weight(1f))
+            Text(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMM")), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Text, modifier = Modifier.weight(1f))
             FilledTonalButton(onClick = onSyncWatch, enabled = !syncing) {
                 if (syncing) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.Text)
@@ -139,7 +141,7 @@ private fun Header(s: HealthSnapshot, syncing: Boolean, onSyncWatch: () -> Unit)
             Box(Modifier.size(8.dp).clip(CircleShape).background(if (fresh) Palette.Steps else Palette.Muted))
             Spacer(Modifier.width(6.dp))
             Text(
-                if (syncing) "Syncing with your watch through Nothing X…"
+                if (syncing) "Syncing with your watch…"
                 else "CMF Watch Pro 2 · data from ${Format.ago(s.lastWatchData)}",
                 color = Palette.Muted, fontSize = 13.sp,
             )
@@ -154,17 +156,20 @@ internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(Palette.Card)
+            .border(1.dp, Palette.Border, RoundedCornerShape(24.dp))
+            .animateContentSize(androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
             .padding(18.dp)
     ) { content() }
 }
 
+/** Section label: a red dot and small monospaced capitals. */
 @Composable
-internal fun Label(text: String, color: Color) {
+internal fun Label(text: String, @Suppress("UNUSED_PARAMETER") color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(6.dp).clip(CircleShape).background(Palette.Accent))
+        Spacer(Modifier.width(10.dp))
         Text(
-            text.uppercase(), color = Palette.Muted, fontSize = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium,
+            text.uppercase(), color = Palette.Muted, fontSize = 11.sp, letterSpacing = 1.6.sp, fontFamily = Mono,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -178,7 +183,8 @@ private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Label("Steps today", Palette.Steps)
                 Spacer(Modifier.height(10.dp))
-                Text(Format.number(s.stepsToday), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
+                DotText(Format.number(s.stepsToday).replace(",", ""), dot = 6.dp)
+                Spacer(Modifier.height(6.dp))
                 Text("of ${Format.number(s.stepsGoal)} goal", color = Palette.Muted, fontSize = 13.sp)
                 Spacer(Modifier.height(14.dp))
                 StatGrid {
@@ -216,16 +222,25 @@ internal fun MiniValue(modifier: Modifier, value: String, unit: String) {
     }
 }
 
+/** Progress drawn as a ring of dots that fill in smoothly. */
 @Composable
 private fun Ring(progress: Float, color: Color, modifier: Modifier, center: @Composable () -> Unit) {
+    val p by androidx.compose.animation.core.animateFloatAsState(
+        progress.coerceIn(0f, 1f), androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "ring",
+    )
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = 12.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(Palette.Track, -90f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-            if (progress > 0f) {
-                drawArc(color, -90f, 360f * progress, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            val dots = 48
+            val mid = Offset(size.width / 2, size.height / 2)
+            val r = size.minDimension / 2 - 5.dp.toPx()
+            val dotR = 3.dp.toPx()
+            for (i in 0 until dots) {
+                val a = Math.toRadians(i * 360.0 / dots - 90)
+                val on = i < (p * dots).toInt() || (p > 0f && i == 0)
+                drawCircle(
+                    if (on) color else Palette.Track, if (on) dotR else dotR * 0.8f,
+                    Offset(mid.x + (r * kotlin.math.cos(a)).toFloat(), mid.y + (r * kotlin.math.sin(a)).toFloat()),
+                )
             }
         }
         center()

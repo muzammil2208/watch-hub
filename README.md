@@ -1,58 +1,81 @@
 # Watch Hub
 
-An Android app that shows data from a **CMF Watch Pro 2** as a dashboard, trends/analytics and home screen widgets.
+An Android companion app for the **CMF Watch Pro 2**. It talks to the watch directly over Bluetooth, so it can
+replace Nothing X: health sync, watch faces, widgets, notifications, weather, alarms, contacts and more. It also
+shows your data in a dashboard, trends and home screen widgets.
 
-## How it gets the data
+## How it works
 
 ```
-Watch ──Bluetooth──▶ Nothing X ──writes──▶ Health Connect ──reads──▶ Watch Hub
+Watch ──Bluetooth (direct)──▶ Watch Hub ──writes──▶ Health Connect ──reads──▶ Watch Hub screens and widgets
 ```
 
-Watch Hub does not talk to the watch directly. The Nothing X app syncs the watch and writes its data into
-Health Connect; Watch Hub **reads** it. The only thing it writes is steps you add by hand. Nothing leaves the phone.
+- Watch Hub pairs with the watch itself (you accept the pairing on the watch) and keeps an always-on connection
+  in a foreground service. It syncs every 15 minutes, when the watch asks, or when you tap Sync.
+- Synced records are first saved to a raw backup in the app's private storage, then written to Health Connect as
+  Watch Hub's own records: steps, distance, active calories, heart rate, resting heart rate, SpO2, sleep (with
+  deep, light, REM and awake stages) and workouts.
+- If Watch Hub isn't paired, it can still read what Nothing X wrote to Health Connect, and **Sync** opens
+  Nothing X for a few seconds so it syncs.
 
 ## Features
 
-- **Today**: steps with goal ring, distance, active and total calories, heart rate (latest, resting, 24 h chart),
-  last sleep with stages, SpO2, VO2 max, 7-day steps chart.
-- **Trends** (7 / 30 / 90 days): plain-language insights, steps per day with goal streaks, steps by hour of day,
-  resting vs. average heart rate, sleep duration / bedtime regularity / stages, distance, calories, SpO2.
-  Tap or drag across any chart to see a single day's exact numbers (on Today, tap a bar in the 7-day chart).
-- **Widgets**: Summary (4x2), Steps (2x2), Heart rate (2x2). Refresh about every 15 minutes in the background
-  and fit their text to the widget size and system font size.
-- **Sync watch** (header button, or long-press the app icon): Nothing X has no public "sync now" command, but
-  opening it makes it sync the watch. Watch Hub opens Nothing X for 6 seconds, comes back on its own, and reloads
-  a few times while the last writes land. Watch Hub also reloads every time it comes back to the screen.
-- **Add steps** (Steps card on Today): for walks the watch missed. Saved in Health Connect as manual-entry step
-  records owned by Watch Hub, added on top of the watch's steps everywhere (Today, Trends, widgets), and listed
-  for 7 days in the dialog so they can be deleted. Asks for step write access the first time.
-- **Only watch data** switch: count only what Nothing X wrote, or everything in Health Connect.
+**Device** (home)
+- A drawing of the watch with your bezel colour, showing the face that's on the watch (when known), battery and
+  connection status.
+- Quick actions: Sync, Find watch (rings the watch; the watch's Find phone rings the phone), Do Not Disturb,
+  start a workout.
+- **Watch faces**: real previews decoded from the face files; switch between installed faces; install saved faces.
+- **Widgets**: the watch's swipe pages, with previews; reorder, remove and add widgets; name them for the preview.
+- **Workouts on the watch**: the list and order of workouts the watch offers.
+- **Notifications**: forwards phone notifications, with a per-app on/off list; music controls from the watch.
+- **Calls and contacts**: call alerts (through Android's Bluetooth calling) and up to 20 favourite contacts.
+- **Quick replies**, **Alarms** (up to 5), **Weather** (hourly, from Open-Meteo), **Health monitoring**,
+  **Reminders**, **Goals**, heart alerts and units.
+
+**Health**
+- Today: steps (with steps you add by hand), distance, calories, heart rate, sleep, SpO2, VO2 max, 7-day chart.
+- Trends (7 / 30 / 90 days) with insights; tap or drag a chart for a day's exact numbers.
+
+**Workouts**
+- Workouts recorded on the watch, with duration, distance, steps, calories, heart rate and pace.
+- Start a workout in the app: the phone times it, the watch shows it started and finished, and its numbers come
+  from what the watch recorded. (No command is known for starting the watch's own workout from a phone.)
+
+**Home screen widgets**: Summary (4x2), Steps (2x2), Heart rate (2x2).
+
+## Privacy
+
+- Health data stays on the phone, in Health Connect and Watch Hub's private storage.
+- The only network requests are for weather, and only if you turn weather on: a location rounded to about 1 km,
+  or a city name you type, is sent to Open-Meteo.
+- Watch face files you add are kept in the app's private storage. Faces made by Nothing are not part of this
+  repository.
 
 ## Data corrections
 
-Nothing X's records in Health Connect need some cleanup to match what the Nothing X app shows
-(see `app/src/main/java/com/watchhub/app/data/StepMath.kt`):
+When reading Nothing X's records (see `data/StepMath.kt`): overlapping re-sync records are dropped; walking
+distance outside workouts is estimated from steps × stride (41.5% of height); active and total calories are shown
+separately; heart-rate averages are time-weighted.
 
-- **Duplicate records**: on re-sync Nothing X sometimes writes the same stretch twice (e.g. 14:12–14:27 and
-  14:13–14:28), and writes long summary records that repeat short ones. Records are walked in start order and any
-  that starts before the previous kept one ends is dropped. Applied to steps, active calories and distance.
-- **Distance**: Nothing X only writes distance for workouts. Walking outside workouts is estimated as
-  steps × stride, with stride = 41.5% of height (from Health Connect, default 170 cm).
-- **Calories**: active calories from the watch are the main figure; "total" (Health Connect's value, which adds
-  an estimated resting burn) is shown separately.
-- **Heart-rate average** is time-weighted (10-minute buckets) so dense workout sampling doesn't skew it.
+## Watch protocol
+
+The Bluetooth protocol follows the reverse-engineering work of the [Gadgetbridge](https://gadgetbridge.org) project
+for the CMF Watch Pro. Watch Hub is its own implementation (`app/src/main/java/com/watchhub/app/ble/`). Features
+Gadgetbridge doesn't cover (widgets, quick replies, Do Not Disturb, the face list and face install, face previews)
+were worked out on a Watch Pro 2 with firmware 1.0.0.73. Use at your own risk: an unexpected command can make the
+watch restart, and sending a shortened face list removes the faces left out.
 
 ## Build
 
 Requirements: JDK 17+, Android SDK with platform 36.
 
 ```
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease          # optimised, smooth; signed with the local debug key
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-On first launch, allow the Health Connect permissions (including background access for widgets and past data
-for 90-day trends).
+`assembleDebug` builds a slower development version with a test receiver for adb.
 
 ## Stack
 

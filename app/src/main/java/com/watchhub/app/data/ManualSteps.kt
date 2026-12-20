@@ -56,7 +56,10 @@ class ManualSteps(context: Context) {
     companion object {
         val WRITE_PERMISSION: String = HealthPermission.getWritePermission(StepsRecord::class)
 
-        /** Watch Hub's own step records (the manual entries) overlapping [from, to). */
+        /** True for steps the user typed in (as opposed to steps synced from the watch). */
+        fun isManual(r: StepsRecord): Boolean = r.metadata.recordingMethod == Metadata.RECORDING_METHOD_MANUAL_ENTRY
+
+        /** Watch Hub's manual step entries overlapping [from, to). */
         suspend fun readRecords(client: HealthConnectClient, from: Instant, to: Instant, packageName: String): List<StepsRecord> {
             val out = mutableListOf<StepsRecord>()
             var token: String? = null
@@ -70,7 +73,7 @@ class ManualSteps(context: Context) {
                         pageToken = token,
                     )
                 )
-                out += r.records
+                out += r.records.filter(::isManual)
                 token = r.pageToken
             } while (token != null)
             return out

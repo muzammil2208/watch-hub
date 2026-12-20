@@ -17,7 +17,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Optimised build for everyday use: much smoother than a debug build. Signed with the
+            // local debug key so it installs over the development build.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -42,4 +46,6 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
+    // Installs the Compose libraries' built-in startup/scrolling profiles.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 }

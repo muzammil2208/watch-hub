@@ -1,5 +1,6 @@
 package com.watchhub.app
 
+import androidx.compose.animation.togetherWith
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -20,8 +21,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -66,6 +70,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.watchhub.app.ble.Workouts.init(this)
         enableEdgeToEdge()
         if (savedInstanceState == null && intent?.action == ACTION_SYNC_WATCH) syncRequests.intValue++
         setContent {
@@ -104,6 +109,7 @@ private fun AppScreen(syncRequests: Int) {
     var watchOnly by remember { mutableStateOf(SnapshotStore.watchOnly(context)) }
     var backgroundAllowed by remember { mutableStateOf(true) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var healthView by rememberSaveable { mutableIntStateOf(0) }
 
     var syncing by remember { mutableStateOf(false) }
     var showAddSteps by remember { mutableStateOf(false) }
@@ -124,6 +130,27 @@ private fun AppScreen(syncRequests: Int) {
      * to Health Connect within a few seconds. So: open Nothing X, then come back to Watch Hub.
      */
     fun syncWatch() {
+        // Direct connection (Watch Hub paired with the watch): sync over Bluetooth, no Nothing X.
+        val direct = com.watchhub.app.ble.WatchSync(context)
+        val btAllowed = android.os.Build.VERSION.SDK_INT < 31 || androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.BLUETOOTH_CONNECT,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (direct.hasAnyKey() && btAllowed) {
+            syncing = true
+            scope.launch {
+                if (com.watchhub.app.ble.WatchLink.isEnabled(context)) {
+                    com.watchhub.app.ble.WatchLink.syncNow(context)
+                    delay(8_000)
+                } else {
+                    runCatching { direct.run { } }
+                }
+                reload()
+                delay(3_000)
+                reload()
+                syncing = false
+            }
+            return
+        }
         val launch = context.packageManager.getLaunchIntentForPackage(HealthRepository.WATCH_PACKAGE)
         if (launch == null) {
             refresh()
@@ -233,52 +260,53 @@ private fun AppScreen(syncRequests: Int) {
             if (showAddSteps) {
                 AddStepsDialog(onDismiss = { showAddSteps = false }, onChanged = ::refresh)
             }
-            Box(Modifier.weight(1f)) {
-                if (tab == 0) {
-                    Dashboard(
-                        snapshot = snapshot,
-                        refreshing = refreshing,
-                        watchOnly = watchOnly,
-                        backgroundAllowed = backgroundAllowed,
-                        onRefresh = ::refresh,
-                        syncing = syncing,
-                        onSyncWatch = ::syncWatch,
-                        onAddSteps = ::addSteps,
-                        onWatchOnlyChange = {
-                            watchOnly = it
-                            SnapshotStore.setWatchOnly(context, it)
-                            refresh()
-                        },
-                        onGoalChange = {
-                            SnapshotStore.setStepsGoal(context, it)
-                            snapshot = snapshot.copy(stepsGoal = it)
-                            refresh()
-                        },
-                        onFixPermissions = { permissionLauncher.launch(HealthRepository.ALL_PERMISSIONS) },
-                    )
+            androidx.compose.animation.AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260, delayMillis = 60)) +
+                        androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(320)) { it / 24 })
+                        .togetherWith(androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)))
+                },
+                modifier = Modifier.weight(1f),
+                label = "tabs",
+            ) { shown ->
+                if (shown == 0) {
+                    com.watchhub.app.ui.DeviceHome(syncing = syncing, onSync = ::syncWatch, onOpenWorkouts = { tab = 2 })
+                } else if (shown == 1) {
+                    Column(Modifier.fillMaxSize()) {
+                        com.watchhub.app.ui.Segmented(listOf("Today", "Trends"), healthView) { healthView = it }
+                        androidx.compose.animation.Crossfade(healthView, Modifier.weight(1f), animationSpec = androidx.compose.animation.core.tween(240), label = "health") { view ->
+                            if (view == 0) Dashboard(
+                                snapshot = snapshot,
+                                refreshing = refreshing,
+                                watchOnly = watchOnly,
+                                backgroundAllowed = backgroundAllowed,
+                                onRefresh = ::refresh,
+                                syncing = syncing,
+                                onSyncWatch = ::syncWatch,
+                                onAddSteps = ::addSteps,
+                                onWatchOnlyChange = {
+                                    watchOnly = it
+                                    SnapshotStore.setWatchOnly(context, it)
+                                    refresh()
+                                },
+                                onGoalChange = {
+                                    SnapshotStore.setStepsGoal(context, it)
+                                    snapshot = snapshot.copy(stepsGoal = it)
+                                    refresh()
+                                },
+                                onFixPermissions = { permissionLauncher.launch(HealthRepository.ALL_PERMISSIONS) },
+                            ) else TrendsScreen(watchOnly = watchOnly, goal = snapshot.stepsGoal, reloadKey = snapshot.fetchedAt)
+                        }
+                    }
                 } else {
-                    TrendsScreen(watchOnly = watchOnly, goal = snapshot.stepsGoal, reloadKey = snapshot.fetchedAt)
+                    com.watchhub.app.ui.WorkoutsScreen()
                 }
             }
-            NavigationBar(containerColor = Palette.Card, windowInsets = WindowInsets(0)) {
-                val itemColors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Palette.Bg,
-                    indicatorColor = Palette.Text,
-                    selectedTextColor = Palette.Text,
-                    unselectedIconColor = Palette.Muted,
-                    unselectedTextColor = Palette.Muted,
-                )
-                NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                    label = { Text("Today") }, colors = itemColors,
-                )
-                NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 },
-                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
-                    label = { Text("Trends") }, colors = itemColors,
-                )
-            }
+            com.watchhub.app.ui.BottomBar(
+                items = listOf("Device" to Icons.Filled.Home, "Health" to Icons.Filled.Favorite, "Workouts" to Icons.Filled.PlayArrow),
+                selected = tab,
+            ) { tab = it }
         }
     }
 }

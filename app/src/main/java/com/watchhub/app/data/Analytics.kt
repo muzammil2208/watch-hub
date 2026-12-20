@@ -212,7 +212,7 @@ class AnalyticsReader(context: Context) {
     private val zone: ZoneId = ZoneId.systemDefault()
 
     suspend fun read(rangeDays: Int, watchOnly: Boolean, goal: Long): Analytics {
-        val origins = if (watchOnly) setOf(DataOrigin(HealthRepository.WATCH_PACKAGE)) else emptySet()
+        val origins = if (watchOnly) setOf(DataOrigin(HealthRepository.WATCH_PACKAGE), DataOrigin(packageName)) else emptySet()
         val today = LocalDate.now(zone)
         val first = today.minusDays(rangeDays * 2L - 1) // current span + previous span
         // Watch-only: count steps from the watch records with re-sync duplicates removed (see StepMath).
@@ -222,7 +222,7 @@ class AnalyticsReader(context: Context) {
             val manual = safe("manual steps") {
                 ManualSteps.readRecords(client, first.atStartOfDay(zone).minusDays(1).toInstant(), Instant.now(), packageName)
             } ?: emptyList()
-            StepMath.dedupe(readAll(StepsRecord::class, stepsRange, origins)) + manual
+            StepMath.dedupe(readAll(StepsRecord::class, stepsRange, origins).filterNot(ManualSteps::isManual)) + manual
         } else null
         val all = readDays(first, today, origins, watchSteps)
         val split = all.size - rangeDays

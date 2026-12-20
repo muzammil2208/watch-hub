@@ -32,13 +32,14 @@ class PermissionsRationaleActivity : ComponentActivity() {
                     Text("How Watch Hub uses your data", color = Palette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "Watch Hub reads the health data your watch saves in Health Connect " +
-                            "(steps, distance, calories, heart rate, sleep, blood oxygen and VO2 max) " +
-                            "to show it in the app and in home screen widgets.\n\n" +
-                            "It reads your data and never changes or deletes what other apps saved. The only thing it writes " +
-                            "is steps you add by hand, which you can delete again from Watch Hub or Health Connect. " +
-                            "It does not send your data anywhere: everything stays on this phone.\n\n" +
-                            "Background access lets the widgets refresh about every 15 minutes while the app is closed.",
+                        "Watch Hub connects to your CMF Watch Pro 2 over Bluetooth and saves what the watch " +
+                            "records in Health Connect: steps, distance, active calories, heart rate, resting heart rate, " +
+                            "blood oxygen, sleep and workouts. It also saves steps you add by hand. It reads Health Connect " +
+                            "to show your data in the app and in home screen widgets, including data other apps saved " +
+                            "(such as Nothing X), but never changes or deletes other apps' records.\n\n" +
+                            "Your health data stays on this phone. The only thing sent over the internet is for weather, " +
+                            "and only if you turn weather on: a location rounded to about 1 km, or a city you type, goes to Open-Meteo.\n\n" +
+                            "Background access lets the widgets and the watch sync update while the app is closed.",
                         color = Palette.Muted, fontSize = 15.sp,
                     )
                 }
