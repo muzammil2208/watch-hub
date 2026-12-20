@@ -21,6 +21,10 @@ data class HealthSnapshot(
     val stepsToday: Long? = null,
     /** Part of [stepsToday] that was added by hand. */
     val manualStepsToday: Long = 0,
+    /** Today's steps by source (see StepSources). */
+    val stepsWatchToday: Long? = null,
+    val stepsPhoneToday: Long? = null,
+    val stepsPhoneCounted: Long? = null,
     val stepsGoal: Long = DEFAULT_STEPS_GOAL,
     val distanceKm: Double? = null,
     val totalKcal: Double? = null,
@@ -54,6 +58,9 @@ data class HealthSnapshot(
         putOpt("lastWatchData", lastWatchData)
         putOpt("stepsToday", stepsToday)
         put("manualStepsToday", manualStepsToday)
+        stepsWatchToday?.let { put("stepsWatchToday", it) }
+        stepsPhoneToday?.let { put("stepsPhoneToday", it) }
+        stepsPhoneCounted?.let { put("stepsPhoneCounted", it) }
         put("stepsGoal", stepsGoal)
         putOpt("distanceKm", distanceKm)
         putOpt("totalKcal", totalKcal)
@@ -104,6 +111,9 @@ data class HealthSnapshot(
                 lastWatchData = long("lastWatchData"),
                 stepsToday = long("stepsToday"),
                 manualStepsToday = o.optLong("manualStepsToday", 0L),
+                stepsWatchToday = if (o.has("stepsWatchToday")) o.getLong("stepsWatchToday") else null,
+                stepsPhoneToday = if (o.has("stepsPhoneToday")) o.getLong("stepsPhoneToday") else null,
+                stepsPhoneCounted = if (o.has("stepsPhoneCounted")) o.getLong("stepsPhoneCounted") else null,
                 stepsGoal = o.optLong("stepsGoal", DEFAULT_STEPS_GOAL),
                 distanceKm = dbl("distanceKm"),
                 totalKcal = dbl("totalKcal"),

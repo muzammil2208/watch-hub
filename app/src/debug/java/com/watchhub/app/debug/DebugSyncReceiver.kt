@@ -51,6 +51,28 @@ class DebugSyncReceiver : BroadcastReceiver() {
                 }
                 return
             }
+            // --es feature steps: today's step records in Health Connect and the watch's raw activity records
+            "steps" -> {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    try {
+                        val zone = java.time.ZoneId.systemDefault()
+                        val start = java.time.LocalDate.now().atStartOfDay(zone).toInstant()
+                        val hc = androidx.health.connect.client.HealthConnectClient.getOrCreate(context)
+                        val recs = hc.readRecords(androidx.health.connect.client.request.ReadRecordsRequest(
+                            androidx.health.connect.client.records.StepsRecord::class,
+                            androidx.health.connect.client.time.TimeRangeFilter.between(start, java.time.Instant.now()),
+                        )).records.sortedBy { it.startTime }
+                        for (r in recs) Log.i(TAG, "HC steps ${r.metadata.dataOrigin.packageName} ${r.startTime.atZone(zone).toLocalTime()}-${r.endTime.atZone(zone).toLocalTime()} ${r.count} method=${r.metadata.recordingMethod}")
+                        Log.i(TAG, "HC steps total raw=${recs.sumOf { it.count }}")
+                        val w = com.watchhub.app.ble.WatchRecords()
+                        com.watchhub.app.ble.RawStore(context).readAll().forEach { runCatching { w.add(it) } }
+                        w.deduped()
+                        val s0 = start.epochSecond
+                        for (a in w.activity.filter { it.time >= s0 }) Log.i(TAG, "RAW activity ${java.time.Instant.ofEpochSecond(a.time).atZone(zone).toLocalTime()} steps=${a.steps} dist=${a.distance} kcal=${a.calories}")
+                    } catch (e: Exception) { Log.w(TAG, "steps dump: ${e.message}", e) }
+                }
+                return
+            }
             // --es feature raw --es cmd 009f0002 [--es hex 01ff]: send any command, see the reply in logcat
             "raw" -> {
                 val c = intent.getStringExtra("cmd") ?: return

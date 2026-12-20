@@ -218,12 +218,9 @@ class AnalyticsReader(context: Context) {
         // Watch-only: count steps from the watch records with re-sync duplicates removed (see StepMath).
         // Manual steps added in Watch Hub are counted on top of the watch's.
         val stepsRange = TimeRangeFilter.between(first.atStartOfDay(zone).minusDays(1).toInstant(), Instant.now())
-        val watchSteps = if (watchOnly) safe("steps") {
-            val manual = safe("manual steps") {
-                ManualSteps.readRecords(client, first.atStartOfDay(zone).minusDays(1).toInstant(), Instant.now(), packageName)
-            } ?: emptyList()
-            StepMath.dedupe(readAll(StepsRecord::class, stepsRange, origins).filterNot(ManualSteps::isManual)) + manual
-        } else null
+        val watchSteps = safe("steps") {
+            StepSources.split(readAll(StepsRecord::class, stepsRange, emptySet()), packageName, zone).counted(includePhone = !watchOnly)
+        }
         val all = readDays(first, today, origins, watchSteps)
         val split = all.size - rangeDays
         val hourly = safe("hourly") { hourly(today.minusDays(minOf(rangeDays, 30) - 1L), origins, watchSteps) } ?: emptyList()

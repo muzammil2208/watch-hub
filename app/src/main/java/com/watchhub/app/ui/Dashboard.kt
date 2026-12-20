@@ -198,10 +198,12 @@ private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit) {
                 Text("${(progress * 100).toInt()}%", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
+        StepSourcesBlock(s)
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (s.manualStepsToday > 0) "Includes ${Format.number(s.manualStepsToday)} added by hand" else "Watch missed a walk?",
+                "Watch missed a walk?",
                 color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f),
             )
             FilledTonalButton(onClick = onAddSteps) {
@@ -211,6 +213,40 @@ private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit) {
             }
         }
       }
+    }
+}
+
+/** Where today's steps came from, and which of them are counted. */
+@Composable
+private fun StepSourcesBlock(s: HealthSnapshot) {
+    val watch = s.stepsWatchToday ?: return
+    val phone = s.stepsPhoneToday ?: 0L
+    val counted = s.stepsPhoneCounted ?: 0L
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, Palette.Border, RoundedCornerShape(14.dp)).padding(12.dp)) {
+        Text("SOURCES", color = Palette.Muted, fontSize = 10.sp, fontFamily = Mono, letterSpacing = 1.6.sp)
+        Spacer(Modifier.height(6.dp))
+        SourceRow("Watch", Format.number(watch), null)
+        SourceRow(
+            "Phone and other apps", Format.number(counted),
+            when {
+                phone == 0L -> "none today"
+                counted == 0L && s.stepsPhoneCounted == 0L && phone > 0 -> "${Format.number(phone)} recorded, all while the watch was counting"
+                counted < phone -> "of ${Format.number(phone)}: only while the watch was idle"
+                else -> "watch was idle"
+            },
+        )
+        if (s.manualStepsToday > 0) SourceRow("Added by hand", Format.number(s.manualStepsToday), null)
+    }
+}
+
+@Composable
+private fun SourceRow(name: String, value: String, note: String?) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Palette.Text, fontSize = 13.sp)
+            if (note != null) Text(note, color = Palette.Muted, fontSize = 11.sp)
+        }
+        Text(value, color = Palette.Text, fontSize = 14.sp, fontFamily = Mono)
     }
 }
 
@@ -438,7 +474,7 @@ private fun SettingsCard(
                 Column(Modifier.weight(1f)) {
                     Text("Only watch data", color = Palette.Text, fontSize = 15.sp)
                     Text(
-                        if (watchOnly) "Showing data written by Nothing X" else "Showing data from all apps in Health Connect",
+                        if (watchOnly) "Steps from the watch only" else "Adds phone steps from times the watch wasn't counting",
                         color = Palette.Muted, fontSize = 12.sp,
                     )
                 }

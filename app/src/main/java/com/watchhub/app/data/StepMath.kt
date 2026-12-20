@@ -114,3 +114,37 @@ object ActivityMath {
         return (measuredM + walkingSteps * strideM) / 1000.0
     }
 }
+
+/**
+ * Steps split by where they came from, and combined the way Watch Hub counts them:
+ * - **watch**: Watch Hub's own records synced from the watch; on days without those, Nothing X's.
+ * - **manual**: steps added by hand in Watch Hub.
+ * - **phone**: every other app (the phone's step counter, Google Fit, ...), duplicates removed.
+ * - **phoneWhileIdle**: phone steps from times the watch recorded no steps (e.g. not worn). Only
+ *   these are added to the watch's count, so a walk is never counted twice.
+ */
+class StepSources(
+    val watch: List<StepsRecord>,
+    val manual: List<StepsRecord>,
+    val phone: List<StepsRecord>,
+    val phoneWhileIdle: List<StepsRecord>,
+) {
+    fun counted(includePhone: Boolean): List<StepsRecord> = watch + manual + if (includePhone) phoneWhileIdle else emptyList()
+
+    companion object {
+        fun split(all: List<StepsRecord>, myPackage: String, zone: ZoneId): StepSources {
+            fun origin(r: StepsRecord) = r.metadata.dataOrigin.packageName
+            fun day(r: StepsRecord) = r.startTime.atZone(zone).toLocalDate()
+            val mine = all.filter { origin(it) == myPackage }
+            val manual = mine.filter(ManualSteps::isManual)
+            val hub = mine.filterNot(ManualSteps::isManual)
+            val hubDays = hub.map(::day).toSet()
+            val nothingX = StepMath.dedupe(all.filter { origin(it) == HealthRepository.WATCH_PACKAGE && day(it) !in hubDays })
+            val watch = hub + nothingX
+            val phone = StepMath.dedupe(all.filter { origin(it) != myPackage && origin(it) != HealthRepository.WATCH_PACKAGE })
+            val moving = watch.filter { it.count > 0 }
+            val idle = phone.filter { p -> moving.none { w -> w.startTime < p.endTime && p.startTime < w.endTime } }
+            return StepSources(watch, manual, phone, idle)
+        }
+    }
+}

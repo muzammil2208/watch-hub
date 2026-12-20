@@ -68,17 +68,17 @@ class HealthRepository(context: Context) {
         // All apps: let Health Connect merge sources by its priority order.
         val weekStart = today.minusDays(6)
         val stepsFrom = weekStart.atStartOfDay(zone).minusDays(1).toInstant()
-        // Steps added by hand in Watch Hub: counted on top of the watch's, never de-duplicated against them.
-        val manual = safe("manual steps") {
-            ManualSteps.readRecords(client, stepsFrom, now, appContext.packageName)
-        } ?: emptyList()
-        val watchSteps: List<StepsRecord>? = if (watchOnly) safe("steps") {
-            StepMath.dedupe(
-                readAll(StepsRecord::class, TimeRangeFilter.between(stepsFrom, now), origins).filterNot(ManualSteps::isManual)
-            ) + manual
-        } else null
-        val steps = if (watchSteps != null) StepMath.sum(watchSteps, startOfDay, now) else aggregate(StepsRecord.COUNT_TOTAL)
-        val manualToday = StepMath.sum(manual, startOfDay, now)
+        // Steps: the watch's, plus steps added by hand, plus (unless "Only watch data") phone steps
+        // from times the watch recorded none. See StepSources.
+        val sources = safe("steps") {
+            StepSources.split(readAll(StepsRecord::class, TimeRangeFilter.between(stepsFrom, now), emptySet()), appContext.packageName, zone)
+        }
+        val watchSteps: List<StepsRecord>? = sources?.counted(includePhone = !watchOnly)
+        val steps = watchSteps?.let { StepMath.sum(it, startOfDay, now) }
+        val manualToday = sources?.let { StepMath.sum(it.manual, startOfDay, now) } ?: 0L
+        val watchToday = sources?.let { StepMath.sum(it.watch, startOfDay, now) }
+        val phoneToday = sources?.let { StepMath.sum(it.phone, startOfDay, now) }
+        val phoneCountedToday = sources?.let { if (watchOnly) 0L else StepMath.sum(it.phoneWhileIdle, startOfDay, now) }
         // Height sets the stride used to turn steps into distance.
         val heightCm = safe("height") {
             latest(HeightRecord::class, now.minus(Duration.ofDays(3650)), now, emptySet())?.height?.inMeters?.times(100)
@@ -189,6 +189,9 @@ class HealthRepository(context: Context) {
             awakeMinutes = if (sleep == null) null else awakeTypes.sumOf { stageMinutes[it] ?: 0L },
             vo2Max = vo2?.vo2MillilitersPerMinuteKilogram,
             weekSteps = week,
+            stepsWatchToday = watchToday,
+            stepsPhoneToday = phoneToday,
+            stepsPhoneCounted = phoneCountedToday,
             hrToday = downsample(hrSamples, bucketMinutes = 10),
         )
     }

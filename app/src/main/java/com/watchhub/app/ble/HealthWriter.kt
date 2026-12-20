@@ -68,20 +68,35 @@ class HealthWriter(context: Context) {
     suspend fun write(r: WatchRecords, fromSec: Long): Int {
         val out = mutableListOf<Record>()
 
-        // Each activity record is the running total for the current (local) hour at that moment:
-        // 00:22 → 38 steps and 00:28 → 38 steps means no new steps. So keep the latest record per
-        // hour and save it as that hour's total; the same ID updates it as the hour goes on.
-        r.activity.groupBy { at(it.time).atZone(zone).truncatedTo(ChronoUnit.HOURS).toEpochSecond() }
-            .forEach { (hourStart, recs) ->
-                val a = recs.maxBy { it.time }
-                if (a.time < fromSec) return@forEach
-                val s = at(hourStart)
-                val e = at(maxOf(a.time, hourStart + 1))
-                val v = a.time // later readings of the same hour replace earlier ones
-                if (a.steps > 0) out += StepsRecord(s, off(s), e, off(e), a.steps.toLong(), meta("steps-$hourStart", v))
-                if (a.distance > 0) out += DistanceRecord(s, off(s), e, off(e), Length.meters(a.distance.toDouble()), meta("dist-$hourStart", v))
-                if (a.calories > 0) out += ActiveCaloriesBurnedRecord(s, off(s), e, off(e), Energy.kilocalories(a.calories.toDouble()), meta("kcal-$hourStart", v))
-            }
+        // Each activity record is the watch's running total for the local day (it resets at
+        // midnight). Save the increase since the previous record as one record covering that span.
+        // Re-reading the whole backup always gives the same spans, so IDs stay stable.
+        val unchanged = mutableListOf<String>()
+        var prev: ActivityRec? = null
+        for (a in r.activity.sortedBy { it.time }) {
+            val day = at(a.time).atZone(zone).toLocalDate()
+            val p = prev?.takeIf { at(it.time).atZone(zone).toLocalDate() == day }
+            prev = a
+            val startSec = p?.time ?: day.atStartOfDay(zone).toEpochSecond()
+            if (a.time < fromSec || a.time <= startSec) continue
+            fun delta(cur: Int, before: Int?) = if (before == null || cur < before) cur else cur - before
+            val dSteps = delta(a.steps, p?.steps)
+            val dDist = delta(a.distance, p?.distance)
+            val dKcal = delta(a.calories, p?.calories)
+            val s0 = at(startSec)
+            val e = at(a.time)
+            val v = System.currentTimeMillis() // newest write wins
+            if (dSteps > 0) out += StepsRecord(s0, off(s0), e, off(e), dSteps.toLong(), meta("st-${a.time}", v)) else unchanged += "cmf-st-${a.time}"
+            if (dDist > 0) out += DistanceRecord(s0, off(s0), e, off(e), Length.meters(dDist.toDouble()), meta("di-${a.time}", v)) else unchanged += "cmf-di-${a.time}"
+            if (dKcal > 0) out += ActiveCaloriesBurnedRecord(s0, off(s0), e, off(e), Energy.kilocalories(dKcal.toDouble()), meta("kc-${a.time}", v)) else unchanged += "cmf-kc-${a.time}"
+        }
+        // A span that no longer has an increase (e.g. a record arrived in between) must not keep an old value.
+        runCatching {
+            client.deleteRecords(StepsRecord::class, emptyList(), unchanged.filter { it.startsWith("cmf-st-") })
+            client.deleteRecords(DistanceRecord::class, emptyList(), unchanged.filter { it.startsWith("cmf-di-") })
+            client.deleteRecords(ActiveCaloriesBurnedRecord::class, emptyList(), unchanged.filter { it.startsWith("cmf-kc-") })
+        }
+        removeOldHourlyRecords()
 
         for (h in r.heartRate) {
             if (h.time < fromSec) continue
@@ -129,6 +144,25 @@ class HealthWriter(context: Context) {
 
         out.chunked(500).forEach { client.insertRecords(it) }
         return out.size
+    }
+
+    /**
+     * Earlier versions read the watch's values as hourly totals and saved one record per hour
+     * ("cmf-steps-<hour>"), which counted the day's total again every hour. Remove those once.
+     */
+    private suspend fun removeOldHourlyRecords() {
+        val prefs = appContext.getSharedPreferences("health_writer", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("old_hourly_removed", false)) return
+        val now = Instant.now().truncatedTo(ChronoUnit.HOURS).epochSecond
+        val hours = (0..60L * 24).map { now - it * 3600 }
+        // Hour starts in any time zone offset are whole hours in UTC too (and half hours for some zones).
+        val starts = (hours + hours.map { it - 1800 }).distinct()
+        for (chunk in starts.chunked(400)) {
+            client.deleteRecords(StepsRecord::class, emptyList(), chunk.map { "cmf-steps-$it" })
+            client.deleteRecords(DistanceRecord::class, emptyList(), chunk.map { "cmf-dist-$it" })
+            client.deleteRecords(ActiveCaloriesBurnedRecord::class, emptyList(), chunk.map { "cmf-kcal-$it" })
+        }
+        prefs.edit().putBoolean("old_hourly_removed", true).apply()
     }
 
     companion object {
