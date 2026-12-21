@@ -1,11 +1,26 @@
 package com.watchhub.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,20 +61,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Workouts the phone can start. */
 private val QUICK_TYPES = listOf(0x02, 0x01, 0x03, 0x05, 0x72, 0x13, 0x0F, 0x5C, 0x1A, 0x06, 0x07, 0x0B)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkoutsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val active by Workouts.active.collectAsState()
     val link by WatchLink.status.collectAsState()
-    var list by remember { mutableStateOf<List<WorkoutRec>>(emptyList()) }
+    var data by remember { mutableStateOf<Workouts.Data?>(null) }
+    val list = data?.workouts.orEmpty()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var reload by remember { mutableIntStateOf(0) }
     var type by remember { mutableIntStateOf(0x02) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -72,7 +89,7 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
     }
 
     LaunchedEffect(reload, link.lastSync) {
-        list = withContext(Dispatchers.IO) { Workouts.all(context) }
+        data = withContext(Dispatchers.IO) { Workouts.load(context) }
         canSave = runCatching {
             HealthWriter.EXERCISE in androidx.health.connect.client.HealthConnectClient.getOrCreate(context)
                 .permissionController.getGrantedPermissions()
@@ -82,8 +99,24 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
         while (active != null) { now = System.currentTimeMillis(); delay(1000) }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
+    BackHandler(enabled = open != null) { open = null }
+    val spec = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
+    AnimatedContent(
+        targetState = open, modifier = modifier, label = "workout",
+        transitionSpec = {
+            if (targetState != null) (slideInHorizontally(spec) { it } + fadeIn(tween(200))).togetherWith(slideOutHorizontally(spec) { -it / 5 } + fadeOut(tween(200)))
+            else (slideInHorizontally(spec) { -it / 5 } + fadeIn(tween(200))).togetherWith(slideOutHorizontally(spec) { it } + fadeOut(tween(200)))
+        },
+    ) { shown ->
+    if (shown != null) {
+        WorkoutDetail(
+            shown, remember(shown, data) { data?.hr(shown).orEmpty() }, remember(shown, data) { data?.route(shown).orEmpty() },
+            onBack = { open = null },
+            onDelete = if (shown.fromPhone) ({ Workouts.deletePhoneWorkout(context, shown.start); open = null; reload++ }) else null,
+        )
+    } else LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -100,7 +133,7 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
                     val a = active
                     if (a == null) {
                         Label("Start a workout", Palette.Fitness)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             QUICK_TYPES.forEach { t ->
                                 FilterChip(selected = type == t, onClick = { type = t }, label = { Text(WorkoutTypes.name(t), fontSize = 12.sp) })
                             }
@@ -111,9 +144,7 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Start ${WorkoutTypes.name(type)}") }
                         Text(
-                            "The watch shows a Workout started message. Steps, distance, calories and heart rate " +
-                                "come from what the watch records during the workout. For GPS routes and live " +
-                                "workout heart rate, start the workout on the watch instead: it appears here after the next sync.",
+                            "Timed by the phone, measured by the watch. For a route and detailed heart rate, start it on the watch instead.",
                             color = Palette.Muted, fontSize = 12.sp,
                         )
                     } else {
@@ -140,39 +171,58 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
             }
         }
 
+        if (list.any { it.start >= weekStart() }) item { WeekSummary(list) }
+
         if (list.isEmpty()) item {
             Text(
                 "No workouts yet. Workouts recorded on the watch appear here after it syncs.",
                 color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(4.dp),
             )
         }
-        items(list, key = { "${it.fromPhone}-${it.start}" }) { w -> WorkoutRow(w) { open = w } }
+        items(list, key = { "${it.fromPhone}-${it.start}" }) { w ->
+            WorkoutRow(w, remember(w, data) { data?.hr(w).orEmpty().map { it.value } }) { open = w }
+        }
+    }
     }
 
-    open?.let { w ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { open = null },
-            containerColor = Palette.Card,
-            title = { Text(WorkoutTypes.name(w.type), color = Palette.Text) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${day(w.start)} · ${time(w.start)}–${time(w.end)}", color = Palette.Muted)
-                    details(w).forEach { (k, v) ->
-                        Row { Text(k, color = Palette.Muted, modifier = Modifier.weight(1f)); Text(v, color = Palette.Text) }
+}
+
+private fun weekStart() = LocalDate.now().minusDays(6).atStartOfDay(zone).toEpochSecond()
+
+/** The last 7 days: totals and minutes per day. */
+@Composable
+private fun WeekSummary(list: List<WorkoutRec>) {
+    val recent = list.filter { it.start >= weekStart() }
+    val days = (6L downTo 0L).map { LocalDate.now().minusDays(it) }
+    val mins = days.map { d -> recent.filter { Instant.ofEpochSecond(it.start).atZone(zone).toLocalDate() == d }.sumOf { it.durationSec } / 60 }
+    val top = mins.max().coerceAtLeast(1)
+    var picked by remember { mutableStateOf<Int?>(null) }
+    Card {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Label("Last 7 days", Palette.Fitness)
+            val total = recent.sumOf { it.durationSec }
+            val km = recent.sumOf { it.distanceM } / 1000.0
+            StatPair((if (recent.size == 1) "Workout" else "Workouts") to "${recent.size}", "Active time" to "${total / 3600}h ${total % 3600 / 60}m")
+            if (km > 0) StatPair("Distance" to "%.1f km".format(km), "Calories" to "%,d kcal".format(recent.sumOf { it.kcal }))
+            Readout(picked?.let { "${mins[it]} min" }, picked?.let { days[it].format(DateTimeFormatter.ofPattern("EEE d MMM")) }, "Tap a day for its minutes")
+            Row(Modifier.fillMaxWidth().height(110.dp), verticalAlignment = Alignment.Bottom) {
+                days.forEachIndexed { i, d ->
+                    Column(Modifier.weight(1f).clickable { picked = i }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.width(18.dp).height((70 * mins[i] / top).coerceAtLeast(2).dp)
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .background(if (mins[i] == 0) Palette.Track else if (picked == i) Palette.Accent else Palette.Text),
+                        )
+                        Text(d.format(DateTimeFormatter.ofPattern("EEE")), color = Palette.Muted, fontSize = 10.sp, fontFamily = Mono, modifier = Modifier.padding(top = 6.dp))
                     }
-                    Text(if (w.fromPhone) "Started in Watch Hub" else "Recorded on the watch", color = Palette.Muted, fontSize = 12.sp)
                 }
-            },
-            confirmButton = { TextButton(onClick = { open = null }) { Text("Close") } },
-            dismissButton = if (w.fromPhone) ({
-                TextButton(onClick = { Workouts.deletePhoneWorkout(context, w.start); open = null; reload++ }) { Text("Delete") }
-            }) else null,
-        )
+            }
+        }
     }
 }
 
 @Composable
-private fun WorkoutRow(w: WorkoutRec, onClick: () -> Unit) {
+private fun WorkoutRow(w: WorkoutRec, hr: List<Int>, onClick: () -> Unit) {
     Card(Modifier.clickable(onClick = onClick)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -188,18 +238,10 @@ private fun WorkoutRow(w: WorkoutRec, onClick: () -> Unit) {
                 ).joinToString(" · "),
                 color = Palette.Muted, fontSize = 13.sp,
             )
+            if (hr.size >= 8) Sparkline(hr, Modifier.fillMaxWidth().height(30.dp).padding(top = 4.dp))
         }
     }
 }
-
-private fun details(w: WorkoutRec): List<Pair<String, String>> = listOfNotNull(
-    "Duration" to clock(w.durationSec.toLong()),
-    w.distanceM.takeIf { it > 0 }?.let { "Distance" to "%.2f km".format(it / 1000.0) },
-    w.steps.takeIf { it > 0 }?.let { "Steps" to "%,d".format(it) },
-    w.kcal.takeIf { it > 0 }?.let { "Calories" to "$it kcal" },
-    w.avgHr.takeIf { it > 0 }?.let { "Average heart rate" to "$it bpm" },
-    w.paceSecPerKm.takeIf { it in 1..3599 }?.let { "Pace" to "%d:%02d /km".format(it / 60, it % 60) },
-)
 
 private fun clock(sec: Long): String =
     if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, sec % 3600 / 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)

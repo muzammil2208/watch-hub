@@ -37,14 +37,14 @@ import com.watchhub.app.data.Format
 import com.watchhub.app.data.HealthSnapshot
 import com.watchhub.app.sync.SyncWorker
 
-private val Bg = Color(0xFF161618)
+private val Bg = Color(0xFF0E0E0F)
 private val TextC = ColorProvider(Color(0xFFF2F2F3))
 private val Muted = ColorProvider(Color(0xFF9A9AA0))
-private val StepsC = Color(0xFF7CF29A)
-private val HeartC = Color(0xFFFF5A5F)
-private val SleepC = Color(0xFF8C9EFF)
-private val OxygenC = Color(0xFF4FC3F7)
-private val TrackC = Color(0xFF2A2A2E)
+private val StepsC = Color(0xFFF5F5F5)
+private val HeartC = Color(0xFFF26E6A)
+private val SleepC = Color(0xFFB8B8BC)
+private val OxygenC = Color(0xFFD0D0D4)
+private val TrackC = Color(0xFF2A2A2C)
 
 @Composable
 private fun Shell(content: @Composable () -> Unit) {

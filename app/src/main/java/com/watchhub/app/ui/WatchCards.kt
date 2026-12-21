@@ -324,6 +324,9 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
     var busy by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf<Int?>(null) }
     var namesVersion by remember { mutableStateOf(0) }
+    var making by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Int?>(null) } // a face on the watch
+    var deleting by remember { mutableStateOf<com.watchhub.app.ble.SavedFace?>(null) } // a saved copy
 
     suspend fun reload() {
         val s = com.watchhub.app.ble.WatchLink.session ?: return
@@ -350,6 +353,14 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
         onMessage("Added $name to your faces")
     }
 
+    if (making) {
+        FaceMaker(onClose = { making = false }) { name ->
+            making = false
+            saved = library.list()
+            onMessage("$name saved. Tap Install under it to put it on your watch.")
+        }
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -379,10 +390,11 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
                                 FaceThumb(file, 88.dp, selected = i == f.current)
                                 Text(faceIds.name(id) ?: "Face ${i + 1}", color = if (i == f.current) Palette.Steps else Palette.Text, fontSize = 12.sp, maxLines = 1)
                                 if (file == null) Text("Tap to name", color = Palette.Muted, fontSize = 10.sp, modifier = Modifier.androidx_clickable(true) { naming = id })
+                                if (f.ids.size > 1) Text("Remove", color = Palette.Muted, fontSize = 11.sp, modifier = Modifier.androidx_clickable(busy == null) { removing = id }.padding(6.dp))
                             }
                         }
                     }
-                    Text("${f.ids.size} of ${f.max} slots used. Removing faces is done on the watch.", color = Palette.Muted, fontSize = 12.sp)
+                    Text("${f.ids.size} of ${f.max - 1} slots used." + if (f.room) "" else " Remove a face to install another.", color = Palette.Muted, fontSize = 12.sp)
                 }
             }
         }
@@ -400,7 +412,7 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
                             Spacer(Modifier.height(6.dp))
                             Text(face.name, color = Palette.Text, fontSize = 14.sp, maxLines = 1)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(enabled = busy == null && link.connected && (faces?.let { it.ids.size < it.max } ?: false), onClick = {
+                                TextButton(enabled = busy == null && link.connected && (faces?.room ?: false), onClick = {
                                     scope.launch {
                                         val s = com.watchhub.app.ble.WatchLink.session ?: return@launch
                                         busy = "Installing ${face.name}… 0%"
@@ -413,7 +425,7 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
                                         reload()
                                     }
                                 }) { Text("Install") }
-                                androidx.compose.material3.IconButton(enabled = busy == null, onClick = { library.delete(face); saved = library.list() }) {
+                                androidx.compose.material3.IconButton(enabled = busy == null, onClick = { deleting = face }) {
                                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Delete, contentDescription = "Delete ${face.name}", tint = Palette.Muted)
                                 }
                             }
@@ -423,9 +435,46 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
                 }
             }
             busy?.let { Text(it, color = Palette.Steps, fontSize = 13.sp) }
+            FilledTonalButton(onClick = { making = true }) { Text("Make your own face") }
             FilledTonalButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("Add a face file") }
         }
     }
+    }
+
+    removing?.let { id ->
+        val name = faceIds.name(id) ?: "Face ${(faces?.ids?.indexOf(id) ?: 0) + 1}"
+        AlertDialog(
+            onDismissRequest = { removing = null }, containerColor = Palette.Card,
+            title = { Text("Remove $name from the watch?", color = Palette.Text) },
+            text = {
+                Text(
+                    if (fileFor(id) != null) "Watch Hub has a saved copy, so you can install it again later."
+                    else "Watch Hub has no saved copy of this face. To get it back you would need Nothing X.",
+                    color = Palette.Muted, fontSize = 14.sp,
+                )
+            },
+            confirmButton = { TextButton(onClick = {
+                removing = null
+                scope.launch {
+                    val s = com.watchhub.app.ble.WatchLink.session ?: return@launch
+                    busy = "Removing…"
+                    val r = runCatching { s.removeWatchFace(id) }
+                    busy = null
+                    onMessage(r.fold({ "$name removed from the watch" }, { "Couldn't remove it: ${it.message}" }))
+                    reload()
+                }
+            }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+    deleting?.let { face ->
+        AlertDialog(
+            onDismissRequest = { deleting = null }, containerColor = Palette.Card,
+            title = { Text("Delete the saved copy of ${face.name}?", color = Palette.Text) },
+            text = { Text("This only deletes Watch Hub's copy. If the face is on your watch, it stays there.", color = Palette.Muted, fontSize = 14.sp) },
+            confirmButton = { TextButton(onClick = { library.delete(face); saved = library.list(); deleting = null }) { Text("Delete copy") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
     }
 
     naming?.let { id ->

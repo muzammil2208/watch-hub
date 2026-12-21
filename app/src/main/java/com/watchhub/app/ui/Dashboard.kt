@@ -73,6 +73,8 @@ fun Dashboard(
     onWatchOnlyChange: (Boolean) -> Unit,
     onGoalChange: (Long) -> Unit,
     onFixPermissions: () -> Unit,
+    /** Opens a card's page: steps, steps:<date>, heart, sleep, spo2 or vo2. */
+    onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier.fillMaxSize()) {
@@ -88,27 +90,27 @@ fun Dashboard(
             if (!backgroundAllowed) {
                 item { BackgroundNotice(onFixPermissions) }
             }
-            item { StepsCard(snapshot, onAddSteps) }
-            item { HeartCard(snapshot) }
-            item { SleepCard(snapshot) }
+            item { StepsCard(snapshot, onAddSteps) { onOpen("steps") } }
+            item { HeartCard(snapshot) { onOpen("heart") } }
+            item { SleepCard(snapshot) { onOpen("sleep") } }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SmallStat(
                         "SpO2", snapshot.spo2?.let { Format.whole(it) + "%" } ?: "--",
                         snapshot.spo2Time?.let { "at " + Format.clock(it) } ?: "no reading",
-                        Palette.Oxygen, Modifier.weight(1f),
+                        Palette.Oxygen, Modifier.weight(1f), { onOpen("spo2") },
                     )
                     SmallStat(
                         "VO₂ max", Format.oneDecimal(snapshot.vo2Max),
-                        "ml/kg/min", Palette.Fitness, Modifier.weight(1f),
+                        "ml/kg/min", Palette.Fitness, Modifier.weight(1f), { onOpen("vo2") },
                     )
                 }
             }
-            item { WeekCard(snapshot.weekSteps, snapshot.stepsGoal) }
+            item { WeekCard(snapshot.weekSteps, snapshot.stepsGoal) { onOpen("steps:$it") } }
             item { SettingsCard(watchOnly, snapshot.stepsGoal, onWatchOnlyChange, onGoalChange) }
             item {
                 Text(
-                    "Data comes from Health Connect. It updates when Nothing X syncs with your watch. " +
+                    "Data comes from Health Connect. It updates when your watch syncs. " +
                         "Distance adds your measured workouts to walking steps × stride for " +
                         "${Format.whole(snapshot.heightCm ?: 170.0)} cm height" +
                         (if (snapshot.heightCm == null) " (default)" else "") +
@@ -162,6 +164,15 @@ internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit
     ) { content() }
 }
 
+/** Makes a whole card open its page. */
+private fun opens(onOpen: () -> Unit) = Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onOpen)
+
+/** The line at the bottom of a card that opens a page. */
+@Composable
+private fun MoreHint(text: String) {
+    Text("$text ›", color = Palette.Text, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+}
+
 /** Section label: a red dot and small monospaced capitals. */
 @Composable
 internal fun Label(text: String, @Suppress("UNUSED_PARAMETER") color: Color) {
@@ -176,8 +187,8 @@ internal fun Label(text: String, @Suppress("UNUSED_PARAMETER") color: Color) {
 }
 
 @Composable
-private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit) {
-    Card {
+private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit, onOpen: () -> Unit) {
+    Card(opens(onOpen)) {
       Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -212,6 +223,7 @@ private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit) {
                 Text("Add steps")
             }
         }
+        MoreHint("See each hour and your walks")
       }
     }
 }
@@ -284,8 +296,8 @@ private fun Ring(progress: Float, color: Color, modifier: Modifier, center: @Com
 }
 
 @Composable
-private fun HeartCard(s: HealthSnapshot) {
-    Card {
+private fun HeartCard(s: HealthSnapshot, onOpen: () -> Unit) {
+    Card(opens(onOpen)) {
         Column {
             Label("Heart rate", Palette.Heart)
             Spacer(Modifier.height(10.dp))
@@ -308,6 +320,7 @@ private fun HeartCard(s: HealthSnapshot) {
                 MiniValue(Modifier.weight(1f), s.hrAvg?.toString() ?: "--", "24h avg")
                 MiniValue(Modifier.weight(1f), s.hrMax?.toString() ?: "--", "24h high")
             }
+            MoreHint("See each day and resting heart rate")
         }
     }
 }
@@ -341,8 +354,8 @@ private fun HrChart(points: List<HrPoint>, modifier: Modifier) {
 }
 
 @Composable
-private fun SleepCard(s: HealthSnapshot) {
-    Card {
+private fun SleepCard(s: HealthSnapshot, onOpen: () -> Unit) {
+    Card(opens(onOpen)) {
         Column {
             Label("Last sleep", Palette.Sleep)
             Spacer(Modifier.height(10.dp))
@@ -386,25 +399,30 @@ private fun SleepCard(s: HealthSnapshot) {
             } else if (s.sleepMinutes == null) {
                 Text("No sleep recorded in the last 36 h", color = Palette.Muted, fontSize = 13.sp)
             }
+            MoreHint("See stages and the last 7 nights")
         }
     }
 }
 
 @Composable
-private fun SmallStat(title: String, value: String, sub: String, color: Color, modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(24.dp)).background(Palette.Card).padding(18.dp)) {
+private fun SmallStat(title: String, value: String, sub: String, color: Color, modifier: Modifier, onOpen: () -> Unit) {
+    Box(modifier.then(opens(onOpen)).background(Palette.Card).border(1.dp, Palette.Border, RoundedCornerShape(24.dp)).padding(18.dp)) {
         Column {
             Label(title, color)
             Spacer(Modifier.height(10.dp))
             Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
             Text(sub, color = Palette.Muted, fontSize = 12.sp)
+            MoreHint("Details")
         }
     }
 }
 
 @Composable
-private fun WeekCard(days: List<DaySteps>, goal: Long) {
-    Card {
+private fun WeekCard(days: List<DaySteps>, goal: Long, onOpen: (java.time.LocalDate) -> Unit) {
+    // The bars pick a day; the rest of the card opens that day (or today).
+    var picked by remember(days.size) { mutableStateOf<Int?>(null) }
+    val day = java.time.LocalDate.now().minusDays((days.lastIndex - (picked ?: days.lastIndex)).toLong())
+    Card(opens { onOpen(day) }) {
         Column {
             Label("Steps · last 7 days", Palette.Steps)
             Spacer(Modifier.height(14.dp))
@@ -413,7 +431,6 @@ private fun WeekCard(days: List<DaySteps>, goal: Long) {
                 return@Column
             }
             val max = maxOf(days.maxOf { it.steps }, goal).toFloat().coerceAtLeast(1f)
-            var picked by remember(days.size) { mutableStateOf<Int?>(null) }
             Row(
                 Modifier.fillMaxWidth().height(120.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -456,6 +473,7 @@ private fun WeekCard(days: List<DaySteps>, goal: Long) {
                 fontSize = if (p == null) 12.sp else 14.sp,
                 fontWeight = if (p == null) FontWeight.Normal else FontWeight.SemiBold,
             )
+            MoreHint(if (p == null) "See when you walked" else "See when you walked that day")
         }
     }
 }

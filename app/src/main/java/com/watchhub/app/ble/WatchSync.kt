@@ -321,6 +321,20 @@ class WatchSession internal constructor(
                         }
                     }
                 }
+                // Also ask for stored workout summaries (found on a Watch Pro 2: 0057/0002; the reply
+                // comes as WORKOUT_SUMMARY and is empty when there are none).
+                runCatching {
+                    command(Outgoing(0x0057, 0x0002, true, byteArrayOf()))
+                    withTimeoutOrNull(4_000) {
+                        while (true) {
+                            val m = messages.receive()
+                            if (m.command == CmfCommand.WORKOUT_SUMMARY || m.command == CmfCommand.WORKOUT_SUMMARY_V3) {
+                                if (m.payload.isNotEmpty()) log("Received ${m.name} (${m.payload.size} bytes)")
+                                break
+                            }
+                        }
+                    }
+                }
             } finally {
                 collecting = null
             }
@@ -405,6 +419,31 @@ class WatchSession internal constructor(
     }
 
     /**
+     * Removes the one face with [id]. The watch deletes whatever a new list leaves out, so this
+     * reads the list, drops exactly that entry, checks the rest is unchanged, and reads it back.
+     */
+    suspend fun removeWatchFace(id: Int) = lock.withLock {
+        withContext(Dispatchers.IO) {
+            suspend fun read(): ByteArray { send(CmfCommand.WATCHFACE_LIST_GET); return expect(5_000, CmfCommand.WATCHFACE_LIST_REPLY).payload }
+            val raw = read()
+            val list = WatchFaceList.parse(raw) ?: throw IOException("Unexpected watch face list")
+            val at = list.ids.indexOf(id)
+            require(at >= 0) { "That face isn't on the watch" }
+            require(list.ids.size > 1) { "The watch needs at least one face" }
+            require(list.ids.count { it == id } == 1 && raw.size == 4 + list.ids.size * 4) { "Unexpected watch face list" }
+            val out = raw.copyOfRange(0, 4 + at * 4) + raw.copyOfRange(8 + at * 4, raw.size)
+            out[1] = (if (list.current > at) list.current - 1 else if (list.current == at) 0 else list.current).toByte()
+            out[2] = (list.ids.size - 1).toByte()
+            val rest = list.ids - id
+            check(WatchFaceList.parse(out)?.ids == rest)
+            send(CmfCommand.WATCHFACE_LIST_SET, out)
+            val ack = expect(5_000, CmfCommand.WATCHFACE_LIST_REPLY).payload
+            if (ack.firstOrNull()?.toInt() != 0) throw IOException("The watch refused (${WatchSync.hex(ack)})")
+            if (WatchFaceList.parse(read())?.ids != rest) throw IOException("The watch's face list isn't what was expected")
+        }
+    }
+
+    /**
      * Installs a face file. The watch drives the transfer: it asks for each piece by offset and
      * length, and the phone answers with plain (unencrypted) data on the data characteristic.
      */
@@ -418,6 +457,7 @@ class WatchSession internal constructor(
                 .put(2).putInt(0).put(faceId.toByte()).put(1).put(0).put(0).putInt(file.size).array()
             sendData(CmfCommand.WATCHFACE_INSTALL_INFO, init)
             val r2 = expect(10_000, CmfCommand.WATCHFACE_INSTALL_INFO_REPLY).payload
+            if (r2.firstOrNull()?.toInt() == 0x0a) throw IOException("the watch has no room. Remove a face first.")
             if (r2.firstOrNull()?.toInt() != 1) throw IOException("The watch refused the face (${WatchSync.hex(r2)})")
             withTimeout(10 * 60_000L) {
                 while (true) {

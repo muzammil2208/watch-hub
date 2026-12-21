@@ -164,7 +164,7 @@ private fun HomeList(syncing: Boolean, onSync: () -> Unit, onOpenWorkouts: () ->
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 QuickAction(Icons.Filled.Refresh, if (syncing) "Syncing" else "Sync", busy = syncing) { onSync() }
-                QuickAction(Icons.Filled.Search, "Find watch") {
+                QuickAction(Icons.Filled.Search, "Find") {
                     message = if (WatchFeatures.send(context, CmfCommand.FIND_WATCH)) "Ringing your watch…" else "Turn on Keep watch connected first"
                 }
                 QuickAction(Icons.Filled.Notifications, if (dnd == true) "DND on" else "DND off", active = dnd == true) {

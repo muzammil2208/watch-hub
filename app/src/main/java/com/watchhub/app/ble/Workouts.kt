@@ -19,7 +19,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 
 /** A workout running on the phone. */
 data class ActiveWorkout(val type: Int, val startMs: Long)
@@ -90,14 +89,27 @@ object Workouts {
         (0 until a.length()).map { a.getJSONObject(it).let { o -> Triple(o.getInt("type"), o.getLong("start"), o.getLong("end")) } }
     }.getOrDefault(emptyList())
 
-    /** Every workout, newest first. Phone workouts get their numbers from the watch's records. */
-    fun all(c: Context): List<WorkoutRec> {
+    /** Everything the Workouts tab shows, from one read of the backup. */
+    class Data(val workouts: List<WorkoutRec>, private val dense: List<ValueRec>, private val heartRate: List<ValueRec>, private val points: List<RoutePoint>) {
+        /** The workout's own 5-second readings; without those, the watch's all-day readings. */
+        fun hr(w: WorkoutRec): List<ValueRec> {
+            fun pick(l: List<ValueRec>) = l.filter { it.time in w.start..w.end && it.value in 30..250 }
+            return pick(dense).takeIf { it.size >= 5 } ?: pick(heartRate)
+        }
+        fun route(w: WorkoutRec) = points.filter { it.time in w.start..w.end }
+    }
+
+    fun load(c: Context): Data {
         val r = WatchRecords()
         RawStore(c).readAll().forEach { runCatching { r.add(it) } }
         r.deduped()
-        return (r.workouts + phoneWorkouts(c).map { (type, s, e) -> fromWatchData(r, type, s, e) })
+        val list = (r.workouts + phoneWorkouts(c).map { (type, s, e) -> fromWatchData(r, type, s, e) })
             .sortedByDescending { it.start }
+        return Data(list, r.workoutHeartRate, r.heartRate, r.route)
     }
+
+    /** Every workout, newest first. Phone workouts get their numbers from the watch's records. */
+    fun all(c: Context): List<WorkoutRec> = load(c).workouts
 
     /** Steps, distance and calories the watch counted between [s] and [e], and the average heart rate. */
     fun fromWatchData(r: WatchRecords, type: Int, s: Long, e: Long): WorkoutRec {
@@ -110,29 +122,18 @@ object Workouts {
         return WorkoutRec(s, e, dur, type, if (hr.isEmpty()) 0 else hr.average().toInt(), kcal, steps, dist, pace, fromPhone = true)
     }
 
-    /**
-     * Activity records are running totals for the current local hour. Turn them into a running
-     * total since the start of the data, and take the difference across the workout.
-     */
+    /** Activity records are running totals for the local day: add up the increases between [s] and [e]. */
     private fun cumulative(r: WatchRecords, s: Long, e: Long, v: (ActivityRec) -> Int): Int {
         val zone = ZoneId.systemDefault()
-        fun hour(t: Long) = Instant.ofEpochSecond(t).atZone(zone).truncatedTo(ChronoUnit.HOURS).toEpochSecond()
-        var doneHours = 0L
-        var lastHour = Long.MIN_VALUE
-        var lastHourTotal = 0
-        var atStart: Long? = null
-        var atEnd: Long? = null
+        fun day(t: Long) = Instant.ofEpochSecond(t).atZone(zone).toLocalDate()
+        var total = 0
+        var prev: ActivityRec? = null
         for (a in r.activity.sortedBy { it.time }) {
-            val h = hour(a.time)
-            if (h != lastHour) { doneHours += lastHourTotal; lastHourTotal = 0; lastHour = h }
-            lastHourTotal = maxOf(lastHourTotal, v(a))
-            val total = doneHours + lastHourTotal
-            if (a.time <= s) atStart = total
-            if (a.time <= e) atEnd = total
+            val before = prev?.takeIf { day(it.time) == day(a.time) && v(it) <= v(a) }?.let(v) ?: 0
+            if (a.time > s && a.time <= e) total += v(a) - before
+            prev = a
         }
-        val from = atStart ?: 0L
-        val to = atEnd ?: return 0
-        return (to - from).coerceAtLeast(0).toInt()
+        return total
     }
 
     private fun showOngoing(c: Context, w: ActiveWorkout) {

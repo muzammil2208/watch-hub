@@ -114,6 +114,13 @@ fun WatchConnectionCard() {
                 )
             }
             FilledTonalButton(onClick = { open = true }) { Text("Pair and sync manually") }
+            // Android shows its own "add this widget?" sheet.
+            val widgets = remember { android.appwidget.AppWidgetManager.getInstance(context) }
+            if (widgets.isRequestPinAppWidgetSupported) FilledTonalButton(onClick = {
+                widgets.requestPinAppWidget(
+                    android.content.ComponentName(context, com.watchhub.app.widget.StatusWidgetReceiver::class.java), null, null,
+                )
+            }) { Text("Add connection widget to home screen") }
         }
     }
     if (open) WatchConnectionDialog(onDismiss = { open = false })

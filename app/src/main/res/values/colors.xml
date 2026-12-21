@@ -3,10 +3,10 @@
     <color name="icon_bg">#FF141416</color>
     <color name="accent">#FFFF4D4D</color>
     <color name="w_text">#FFF2F2F3</color>
-    <color name="w_muted">#FF9A9AA0</color>
-    <color name="w_steps">#FF7CF29A</color>
-    <color name="w_heart">#FFFF5A5F</color>
-    <color name="w_sleep">#FF8C9EFF</color>
-    <color name="w_oxygen">#FF4FC3F7</color>
-    <color name="w_track">#FF2A2A2E</color>
+    <color name="w_muted">#FF9A9A9F</color>
+    <color name="w_steps">#FFF5F5F5</color>
+    <color name="w_heart">#FFF26E6A</color>
+    <color name="w_sleep">#FFB8B8BC</color>
+    <color name="w_oxygen">#FFD0D0D4</color>
+    <color name="w_track">#FF2A2A2C</color>
 </resources>

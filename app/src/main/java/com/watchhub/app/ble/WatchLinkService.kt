@@ -202,6 +202,7 @@ class WatchLinkService : Service() {
 
     private fun status(connected: Boolean, text: String, battery: Int? = null) {
         WatchLink.update { it.copy(running = true, connected = connected, text = text, battery = battery ?: it.battery) }
+        com.watchhub.app.widget.StatusWidgets.changed(this)
         val b = battery ?: WatchLink.status.value.battery
         notify(if (b != null) "$text · battery $b%" else text)
     }
@@ -244,6 +245,7 @@ class WatchLinkService : Service() {
         FindPhone.stop(this)
         scope.cancel()
         WatchLink.update { WatchLink.Status() }
+        com.watchhub.app.widget.StatusWidgets.changed(this)
         super.onDestroy()
     }
 

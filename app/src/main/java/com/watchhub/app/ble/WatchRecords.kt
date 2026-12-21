@@ -9,7 +9,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** One activity record: steps, distance and calories the watch counted since the previous record. */
+/** One activity record: the watch's running totals for the local day (they reset at midnight). */
 data class ActivityRec(val time: Long, val steps: Int, val distance: Int, val calories: Int)
 data class ValueRec(val time: Long, val value: Int)
 /** Sleep stage: [duration] in seconds; stage 1 deep, 2 light, 3 REM, 4 awake. */
@@ -20,18 +20,37 @@ data class WorkoutRec(
     val start: Long, val end: Long, val durationSec: Int, val type: Int,
     val avgHr: Int, val kcal: Int, val steps: Int, val distanceM: Int, val paceSecPerKm: Int,
     val fromPhone: Boolean = false,
+    val extra: WorkoutExtra? = null,
 )
+
+/** Training figures the Watch Pro 2 adds to a workout. Zero or empty means the watch didn't send it. */
+data class WorkoutExtra(
+    val trainingLoad: Int = 0, val aerobic: Double = 0.0, val anaerobic: Double = 0.0,
+    /** Recovery time as sent. Its unit isn't confirmed (a 49-minute walk gave 5), so it isn't shown. */
+    val recovery: Int = 0,
+    /** Minutes in each heart rate zone: warm-up, fat burn, aerobic, anaerobic, maximum. */
+    val zoneMin: List<Int> = emptyList(),
+    val maxPaceSecPerKm: Int = 0, val cadence: Int = 0, val strideCm: Int = 0,
+)
+
+/** One GPS point of a workout route. */
+data class RoutePoint(val time: Long, val lat: Double, val lon: Double)
 data class SleepRec(val start: Long, val wake: Long, val stages: List<SleepStage>)
 
 /** Parsed health records. Times are the watch's raw epoch seconds. */
 class WatchRecords {
     val activity = mutableListOf<ActivityRec>()
     val heartRate = mutableListOf<ValueRec>()
+    /** The readings taken every 5 seconds during a workout (also part of [heartRate]). */
+    val workoutHeartRate = mutableListOf<ValueRec>()
+    /** False readings dropped by [deduped]. */
+    val droppedHeartRate = mutableListOf<ValueRec>()
     val restingHeartRate = mutableListOf<ValueRec>()
     val spo2 = mutableListOf<ValueRec>()
     val stress = mutableListOf<ValueRec>()
     val sleep = mutableListOf<SleepRec>()
     val workouts = mutableListOf<WorkoutRec>()
+    val route = mutableListOf<RoutePoint>()
     val unparsed = mutableListOf<String>()
     var battery: Int? = null
     var charging = false
@@ -39,9 +58,19 @@ class WatchRecords {
     /** The watch repeats some readings in one sync; keep one per timestamp. */
     fun deduped() {
         fun MutableList<ValueRec>.unique() { val u = distinctBy { it.time }.sortedBy { it.time }; clear(); addAll(u) }
-        heartRate.unique(); restingHeartRate.unique(); spo2.unique(); stress.unique()
+        heartRate.unique(); workoutHeartRate.unique(); restingHeartRate.unique(); spo2.unique(); stress.unique()
+        // As a workout stops, the watch adds one last reading that falls far below the one a few
+        // seconds before (122, then 57). Drop it.
+        val w0 = workoutHeartRate.toList()
+        w0.forEachIndexed { i, v ->
+            val before = w0.getOrNull(i - 1) ?: return@forEachIndexed
+            val isLast = (w0.getOrNull(i + 1)?.time ?: Long.MAX_VALUE) - v.time > 60
+            if (isLast && v.time - before.time <= 10 && before.value - v.value > 20) droppedHeartRate += v
+        }
+        workoutHeartRate.removeAll(droppedHeartRate); heartRate.removeAll(droppedHeartRate)
         val a = activity.distinctBy { it.time }.sortedBy { it.time }; activity.clear(); activity.addAll(a)
         val w = workouts.distinctBy { it.start }.sortedBy { it.start }; workouts.clear(); workouts.addAll(w)
+        val g = route.distinctBy { it.time }.sortedBy { it.time }; route.clear(); route.addAll(g)
         val sl = sleep.distinctBy { it.start }.sortedBy { it.start }; sleep.clear(); sleep.addAll(sl)
     }
 
@@ -54,7 +83,12 @@ class WatchRecords {
                     buf.position(buf.position() + 16)
                 }
             } else unparsed += "${m.name}: ${m.payload.size} bytes"
-            CmfCommand.HEART_RATE_MANUAL_AUTO, CmfCommand.HEART_RATE_WORKOUT -> pairs(m, buf, heartRate)
+            CmfCommand.HEART_RATE_MANUAL_AUTO -> pairs(m, buf, heartRate)
+            CmfCommand.HEART_RATE_WORKOUT -> {
+                pairs(m, buf, workoutHeartRate)
+                buf.rewind()
+                if (m.payload.size % 8 == 0) pairs(m, buf, heartRate)
+            }
             // Resting heart rate on firmware 1.0.0.73: 5-byte records (time int32 + bpm byte).
             CmfCommand.HEART_RATE_RESTING -> if (m.payload.size % 5 == 0) {
                 while (buf.remaining() >= 5) restingHeartRate += ValueRec(buf.int.toLong(), buf.get().toInt() and 0xff)
@@ -89,7 +123,12 @@ class WatchRecords {
                     val pace = r.short.toInt() and 0xffff
                     r.position(r.position() + 6)
                     val end = r.int.toLong()
-                    workouts += WorkoutRec(start, if (end > start) end else start + dur, dur, type, hr, kcal, steps, dist, pace)
+                    val extra = if (size < 54) null else {
+                        r.position(off + 32)
+                        fun u16() = r.short.toInt() and 0xffff
+                        WorkoutExtra(u16(), u16() / 100.0, u16() / 100.0, u16(), List(5) { u16() })
+                    }
+                    workouts += WorkoutRec(start, if (end > start) end else start + dur, dur, type, hr, kcal, steps, dist, pace, extra = extra)
                 }
             }
             CmfCommand.WORKOUT_SUMMARY_V3 -> if (m.payload.size >= 16) {
@@ -100,13 +139,27 @@ class WatchRecords {
                 val hr = buf.get().toInt() and 0xff
                 val kcal = buf.short.toInt() and 0xffff
                 var steps = 0; var dist = 0; var pace = 0
+                var extra: WorkoutExtra? = null
                 if (m.payload.size >= 76) {
                     buf.position(56)
-                    steps = buf.int; dist = buf.int; buf.int; buf.int; pace = buf.int
+                    steps = buf.int; dist = buf.int; buf.int
+                    val best = buf.int
+                    pace = buf.int
+                    var cadence = 0; var stride = 0
+                    if (m.payload.size >= 88) { buf.int; cadence = buf.int; stride = buf.int }
+                    extra = WorkoutExtra(maxPaceSecPerKm = best, cadence = cadence, strideCm = stride)
                 }
-                workouts += WorkoutRec(start, end, dur, type, hr, kcal, steps, dist, pace)
+                workouts += WorkoutRec(start, end, dur, type, hr, kcal, steps, dist, pace, extra = extra)
             } else unparsed += "${m.name}: ${m.payload.size} bytes"
-            CmfCommand.WORKOUT_GPS -> {} // route points: kept in the raw backup
+            // Route: time, longitude, latitude (degrees x 10^7), 12 bytes per point.
+            CmfCommand.WORKOUT_GPS -> if (m.payload.size % 12 == 0) {
+                while (buf.remaining() >= 12) {
+                    val t = buf.int.toLong()
+                    val lon = buf.int / 1e7
+                    val lat = buf.int / 1e7
+                    if ((lat != 0.0 || lon != 0.0) && lat in -90.0..90.0 && lon in -180.0..180.0) route += RoutePoint(t, lat, lon)
+                }
+            } else unparsed += "${m.name}: ${m.payload.size} bytes"
             else -> unparsed += "${m.name}: ${m.payload.size} bytes"
         }
     }

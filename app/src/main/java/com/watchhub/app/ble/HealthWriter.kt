@@ -98,6 +98,9 @@ class HealthWriter(context: Context) {
         }
         removeOldHourlyRecords()
 
+        if (r.droppedHeartRate.isNotEmpty()) runCatching {
+            client.deleteRecords(HeartRateRecord::class, emptyList(), r.droppedHeartRate.map { "cmf-hr-${it.time}" })
+        }
         for (h in r.heartRate) {
             if (h.time < fromSec) continue
             if (h.value !in 30..250) continue

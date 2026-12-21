@@ -32,6 +32,7 @@ object WidgetState {
 
     /** Pushes [snapshot] into every placed Watch Hub widget and redraws it. */
     suspend fun pushAll(context: Context, snapshot: HealthSnapshot) {
+        StatusWidgets.push(context)
         val json = snapshot.toJson().toString()
         val manager = GlanceAppWidgetManager(context)
         val widgets: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> = listOf(

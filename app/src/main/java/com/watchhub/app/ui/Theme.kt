@@ -50,9 +50,9 @@ object Palette {
     val Oxygen = Color(0xFFD0D0D4)
     val Fitness = Color(0xFFE8E8EA)
 
-    val Deep = Color(0xFF55555A)
-    val Light = Color(0xFF9A9A9F)
-    val Rem = Color(0xFFCFCFD3)
+    val Deep = Color(0xFF5E5E64)
+    val Light = Color(0xFF929298)
+    val Rem = Color(0xFFD2D2D6)
     val Awake = Accent
 }
 
@@ -126,7 +126,7 @@ fun DotText(text: String, dot: Dp, color: Color = Palette.Text, modifier: Modifi
     }
 }
 
-private val DOT_GLYPHS: Map<Char, List<String>> = mapOf(
+internal val DOT_GLYPHS: Map<Char, List<String>> = mapOf(
     '0' to listOf(".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."),
     '1' to listOf("..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."),
     '2' to listOf(".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"),

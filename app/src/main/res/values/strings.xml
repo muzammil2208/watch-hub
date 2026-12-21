@@ -3,9 +3,11 @@
     <string name="widget_summary">Watch summary</string>
     <string name="widget_steps">Steps</string>
     <string name="widget_heart">Heart rate</string>
+    <string name="widget_status">Watch connection</string>
+    <string name="widget_status_desc">Shows if your watch is connected, with battery and last sync</string>
     <string name="widget_summary_desc">Steps, heart rate, sleep and SpO2 from your watch</string>
     <string name="widget_steps_desc">Today\'s steps and goal progress</string>
     <string name="shortcut_sync">Sync watch</string>
-    <string name="shortcut_sync_long">Sync watch through Nothing X</string>
+    <string name="shortcut_sync_long">Sync watch now</string>
     <string name="widget_heart_desc">Latest and resting heart rate</string>
 </resources>

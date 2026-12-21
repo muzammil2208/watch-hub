@@ -25,7 +25,9 @@ Watch ──Bluetooth (direct)──▶ Watch Hub ──writes──▶ Health C
   connection status.
 - Quick actions: Sync, Find watch (rings the watch; the watch's Find phone rings the phone), Do Not Disturb,
   start a workout.
-- **Watch faces**: real previews decoded from the face files; switch between installed faces; install saved faces.
+- **Watch faces**: real previews decoded from the face files; switch, install and remove faces (the watch holds 6).
+- **Make your own face**: background (plain, patterns or a photo), time layout, font, colours, date and up to three
+  live values (steps, heart rate, calories, battery, SpO2), with an always-on version. Built on the phone.
 - **Widgets**: the watch's swipe pages, with previews; reorder, remove and add widgets; name them for the preview.
 - **Workouts on the watch**: the list and order of workouts the watch offers.
 - **Notifications**: forwards phone notifications, with a per-app on/off list; music controls from the watch.
@@ -35,14 +37,20 @@ Watch ──Bluetooth (direct)──▶ Watch Hub ──writes──▶ Health C
 
 **Health**
 - Today: steps (with steps you add by hand), distance, calories, heart rate, sleep, SpO2, VO2 max, 7-day chart.
+- Every Today card opens a page: steps by hour with walk times, heart rate by day and resting heart rate, SpO2
+  readings, VO2 max, and sleep (stages through the night, heart rate, last 7 nights).
+- Walk times are exact for workouts and to the minute when the phone counted them. With the phone away, the watch
+  saves about one total an hour, so those walks show a period instead.
 - Trends (7 / 30 / 90 days) with insights; tap or drag a chart for a day's exact numbers.
 
 **Workouts**
-- Workouts recorded on the watch, with duration, distance, steps, calories, heart rate and pace.
+- Workouts recorded on the watch, each with its own page: heart-rate chart, time in heart-rate zones, training load,
+  the GPS route (drawn on the phone, no map service) and pace per kilometre. A 7-day summary on top.
 - Start a workout in the app: the phone times it, the watch shows it started and finished, and its numbers come
   from what the watch recorded. (No command is known for starting the watch's own workout from a phone.)
 
-**Home screen widgets**: Summary (4x2), Steps (2x2), Heart rate (2x2).
+**Home screen widgets**: Watch connection (2x1 and up: connected or not, battery, last sync, sync button),
+Summary (4x2), Steps (2x2), Heart rate (2x2).
 
 ## Privacy
 
@@ -62,7 +70,7 @@ separately; heart-rate averages are time-weighted.
 
 The Bluetooth protocol follows the reverse-engineering work of the [Gadgetbridge](https://gadgetbridge.org) project
 for the CMF Watch Pro. Watch Hub is its own implementation (`app/src/main/java/com/watchhub/app/ble/`). Features
-Gadgetbridge doesn't cover (widgets, quick replies, Do Not Disturb, the face list and face install, face previews)
+Gadgetbridge doesn't cover (widgets, quick replies, Do Not Disturb, the face list, face install and removal, the face file format)
 were worked out on a Watch Pro 2 with firmware 1.0.0.73. Use at your own risk: an unexpected command can make the
 watch restart, and sending a shortened face list removes the faces left out.
 

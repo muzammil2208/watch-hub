@@ -110,6 +110,7 @@ private fun AppScreen(syncRequests: Int) {
     var backgroundAllowed by remember { mutableStateOf(true) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var healthView by rememberSaveable { mutableIntStateOf(0) }
+    var detail by rememberSaveable { mutableStateOf<String?>(null) }
 
     var syncing by remember { mutableStateOf(false) }
     var showAddSteps by remember { mutableStateOf(false) }
@@ -273,7 +274,24 @@ private fun AppScreen(syncRequests: Int) {
                 if (shown == 0) {
                     com.watchhub.app.ui.DeviceHome(syncing = syncing, onSync = ::syncWatch, onOpenWorkouts = { tab = 2 })
                 } else if (shown == 1) {
-                    Column(Modifier.fillMaxSize()) {
+                    androidx.activity.compose.BackHandler(enabled = detail != null) { detail = null }
+                    androidx.compose.animation.AnimatedContent(detail, label = "detail", transitionSpec = {
+                        val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        val fade = androidx.compose.animation.core.tween<Float>(200)
+                        val dir = if (targetState != null) 1 else -1
+                        (androidx.compose.animation.slideInHorizontally(spec) { if (dir > 0) it else -it / 5 } + androidx.compose.animation.fadeIn(fade))
+                            .togetherWith(androidx.compose.animation.slideOutHorizontally(spec) { if (dir > 0) -it / 5 else it } + androidx.compose.animation.fadeOut(fade))
+                    }) { page ->
+                    val back = { detail = null }
+                    if (page == "sleep") com.watchhub.app.ui.SleepScreen(watchOnly, back)
+                    else if (page == "heart") com.watchhub.app.ui.HeartDetail(watchOnly, back)
+                    else if (page == "spo2") com.watchhub.app.ui.OxygenDetail(watchOnly, back)
+                    else if (page == "vo2") com.watchhub.app.ui.Vo2Detail(watchOnly, back)
+                    else if (page != null) com.watchhub.app.ui.StepsDetail(
+                        watchOnly, snapshot.stepsGoal,
+                        runCatching { java.time.LocalDate.parse(page.substringAfter(":")) }.getOrDefault(java.time.LocalDate.now()), back,
+                    )
+                    else Column(Modifier.fillMaxSize()) {
                         com.watchhub.app.ui.Segmented(listOf("Today", "Trends"), healthView) { healthView = it }
                         androidx.compose.animation.Crossfade(healthView, Modifier.weight(1f), animationSpec = androidx.compose.animation.core.tween(240), label = "health") { view ->
                             if (view == 0) Dashboard(
@@ -296,8 +314,10 @@ private fun AppScreen(syncRequests: Int) {
                                     refresh()
                                 },
                                 onFixPermissions = { permissionLauncher.launch(HealthRepository.ALL_PERMISSIONS) },
+                                onOpen = { detail = it },
                             ) else TrendsScreen(watchOnly = watchOnly, goal = snapshot.stepsGoal, reloadKey = snapshot.fetchedAt)
                         }
+                    }
                     }
                 } else {
                     com.watchhub.app.ui.WorkoutsScreen()
@@ -306,7 +326,7 @@ private fun AppScreen(syncRequests: Int) {
             com.watchhub.app.ui.BottomBar(
                 items = listOf("Device" to Icons.Filled.Home, "Health" to Icons.Filled.Favorite, "Workouts" to Icons.Filled.PlayArrow),
                 selected = tab,
-            ) { tab = it }
+            ) { if (it == tab) detail = null; tab = it }
         }
     }
 }

@@ -2,6 +2,9 @@ package com.watchhub.app.ble
 
 /** The watch's installed faces: [ids] in carousel order, [current] = index of the face shown. */
 data class WatchFaceList(val current: Int, val ids: List<Int>, val max: Int) {
+    /** The watch says 7, but refuses a seventh face (code 0a): it holds one fewer. */
+    val room get() = ids.size < max - 1
+
     companion object {
         /** Layout: 01, current index, count, max slots, then 4 bytes per face (id, 01, 00, 00). */
         fun parse(p: ByteArray): WatchFaceList? {
