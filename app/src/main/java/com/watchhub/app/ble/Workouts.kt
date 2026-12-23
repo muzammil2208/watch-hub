@@ -142,7 +142,7 @@ object Workouts {
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getBroadcast(c, 1, Intent(c, WorkoutReceiver::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(c, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_watch_notification)
             .setContentTitle(WorkoutTypes.name(w.type))
             .setContentText("Workout in progress")
             .setWhen(w.startMs).setUsesChronometer(true).setShowWhen(true)

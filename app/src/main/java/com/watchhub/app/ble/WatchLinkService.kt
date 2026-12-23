@@ -221,7 +221,7 @@ class WatchLinkService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_watch_notification)
             .setContentTitle("CMF Watch Pro 2")
             .setContentText(text)
             .setContentIntent(open)

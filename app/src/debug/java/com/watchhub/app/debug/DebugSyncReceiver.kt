@@ -110,6 +110,16 @@ class DebugSyncReceiver : BroadcastReceiver() {
                             .onSuccess { Log.i(TAG, "FACE $l $f $bg ${java.io.File(dir, "${l}_$f.bin").length()} bytes in ${System.currentTimeMillis() - t} ms") }
                             .onFailure { Log.w(TAG, "FACE failed $l $f", it) }
                     }
+                    val shots = java.io.File(context.cacheDir, "shots").apply { deleteRecursively(); mkdirs() }
+                    for (e in com.watchhub.app.ble.FaceGallery.all) runCatching {
+                        val t = System.currentTimeMillis()
+                        val f = e.make()
+                        java.io.File(dir, "NEW_${e.name}.bin").writeBytes(f.build())
+                        for ((k, parts) in listOf("main" to f.main, "still" to f.still)) java.io.File(shots, "${e.name}_$k.png").outputStream().use {
+                            f.render(java.time.LocalDateTime.of(2026, 1, 6, 10, 9, 36), parts).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                        Log.i(TAG, "FACE ${e.name} ${java.io.File(dir, "NEW_${e.name}.bin").length()} bytes in ${System.currentTimeMillis() - t} ms")
+                    }.onFailure { Log.w(TAG, "FACE failed ${e.name}", it) }
                     Log.i(TAG, "FACE done")
                 }.start()
                 return

@@ -63,12 +63,12 @@ fun WatchPageContent(page: WatchPage, modifier: Modifier = Modifier) {
         } else "Turn on Keep watch connected to change watch settings"
     }
 
+    androidx.compose.foundation.layout.Box(modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        message?.let { m -> item { Text(m, color = Palette.Steps, fontSize = 13.sp) } }
         if (page in setOf(WatchPage.CONNECTION)) item { WatchConnectionCard() }
 
         if (page in setOf(WatchPage.WEATHER)) item { WeatherCard { message = it } }
@@ -186,6 +186,25 @@ fun WatchPageContent(page: WatchPage, modifier: Modifier = Modifier) {
             }
         }
 
+    }
+    FloatingMessage(message, Modifier.align(Alignment.BottomCenter)) { message = null }
+    }
+}
+
+/** A short message that floats over the bottom of the page and leaves by itself. */
+@Composable
+private fun FloatingMessage(message: String?, modifier: Modifier, onDone: () -> Unit) {
+    var last by remember { mutableStateOf("") } // keeps the words while it slides away
+    if (message != null) last = message
+    androidx.compose.runtime.LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(4_000); onDone() } }
+    androidx.compose.animation.AnimatedVisibility(
+        message != null, modifier.padding(16.dp),
+        enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) { it } + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut(),
+    ) {
+        androidx.compose.material3.Surface(color = Palette.Text, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {
+            Text(last, color = Palette.Bg, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+        }
     }
 }
 

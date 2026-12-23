@@ -71,8 +71,10 @@ private fun LazyListScope.note(text: String) = item {
     Text(text, color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(4.dp))
 }
 
+private fun LazyListScope.loading() = item("loading") { LoadingCards() }
+
 private fun LazyListScope.block(label: String, content: @Composable () -> Unit) = item {
-    Card { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Label(label, Palette.Text); content() } }
+    Card(Modifier.animateItem()) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Label(label, Palette.Text); content() } }
 }
 
 /** Loads once per key, off the main thread. Null while loading. */
@@ -97,7 +99,7 @@ fun StepsDetail(watchOnly: Boolean, goal: Long, day: LocalDate, onBack: () -> Un
 private fun StepsContent(days: List<StepDay>?, date: LocalDate, goal: Int, onPick: (LocalDate) -> Unit, onBack: () -> Unit) = DetailPage("Steps", onBack) {
     val d = days?.firstOrNull { it.date == date } ?: days?.lastOrNull()
     if (days == null || d == null) {
-        note(if (days == null) "Loading your steps…" else "No steps recorded yet.")
+        if (days == null) loading() else note("No steps recorded yet.")
         return@DetailPage
     }
     block("Last 7 days") {
@@ -180,7 +182,7 @@ fun HeartDetail(watchOnly: Boolean, onBack: () -> Unit) {
     DetailPage("Heart rate", onBack) {
         val d = days?.firstOrNull { it.date == date } ?: days?.lastOrNull { it.readings.isNotEmpty() }
         if (days == null || d == null) {
-            note(if (days == null) "Loading your heart rate…" else "No heart rate readings in the last 7 days.")
+            if (days == null) loading() else note("No heart rate readings in the last 7 days.")
             return@DetailPage
         }
         block("Last 7 days") {
@@ -230,7 +232,7 @@ fun OxygenDetail(watchOnly: Boolean, onBack: () -> Unit) {
     DetailPage("Blood oxygen", onBack) {
         val d = days?.firstOrNull { it.date == date } ?: days?.lastOrNull { it.readings.isNotEmpty() }
         if (days == null || d == null) {
-            note(if (days == null) "Loading your readings…" else "No SpO2 readings in the last 7 days. Turn on SpO2 monitoring in Device, Health monitoring.")
+            if (days == null) loading() else note("No SpO2 readings in the last 7 days. Turn on SpO2 monitoring in Device, Health monitoring.")
             return@DetailPage
         }
         val all = days.flatMap { it.readings }
@@ -263,7 +265,8 @@ fun Vo2Detail(watchOnly: Boolean, onBack: () -> Unit) {
     val all = loaded(watchOnly) { DayReader(context, watchOnly).vo2(90) }
     DetailPage("VO₂ max", onBack) {
         val last = all?.lastOrNull()
-        if (last == null) note(if (all == null) "Loading…" else "No VO₂ max in the last 90 days.")
+        if (all == null) loading()
+        else if (last == null) note("No VO₂ max in the last 90 days.")
         else {
             block("Latest") {
                 DotText("%.1f".format(last.value), dot = 7.dp)

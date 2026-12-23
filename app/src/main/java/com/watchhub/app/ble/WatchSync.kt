@@ -463,6 +463,7 @@ class WatchSession internal constructor(
                 while (true) {
                     val m = expect(30_000, CmfCommand.DATA_CHUNK_REQUEST_WATCHFACE, CmfCommand.WATCHFACE_FINISH_ACK_1)
                     if (m.command == CmfCommand.WATCHFACE_FINISH_ACK_1) {
+                        if (m.payload.firstOrNull()?.toInt() != 1) throw IOException("the watch didn't accept the file (${WatchSync.hex(m.payload)})")
                         onProgress(100)
                         break
                     }

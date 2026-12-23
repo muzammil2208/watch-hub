@@ -46,7 +46,7 @@ object FindPhone {
         nm.notify(
             NOTIFICATION_ID,
             android.app.Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_watch_notification)
                 .setContentTitle("Your watch is looking for this phone")
                 .setContentText("Tap to stop the sound")
                 .setContentIntent(stop)

@@ -86,8 +86,9 @@ fun SleepContent(nights: List<SleepNight>?, date: LocalDate?, hr: List<ValueRec>
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (n == null) {
-                item {
-                    Text(if (nights == null) "Loading your nights…" else "No sleep recorded in the last 7 nights. Wear the watch to bed and it appears here after a sync.",
+                if (nights == null) item("loading") { LoadingCards() }
+                else item {
+                    Text("No sleep recorded in the last 7 nights. Wear the watch to bed and it appears here after a sync.",
                         color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
                 }
                 return@LazyColumn

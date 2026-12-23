@@ -1,15 +1,6 @@
 package com.watchhub.app.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -69,7 +60,7 @@ import java.time.format.DateTimeFormatter
 private val QUICK_TYPES = listOf(0x02, 0x01, 0x03, 0x05, 0x72, 0x13, 0x0F, 0x5C, 0x1A, 0x06, 0x07, 0x0B)
 
 @Composable
-fun WorkoutsScreen(modifier: Modifier = Modifier) {
+fun WorkoutsScreen(modifier: Modifier = Modifier, reselected: Int = 0) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val active by Workouts.active.collectAsState()
@@ -99,16 +90,10 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
         while (active != null) { now = System.currentTimeMillis(); delay(1000) }
     }
 
-    BackHandler(enabled = open != null) { open = null }
-    val spec = tween<androidx.compose.ui.unit.IntOffset>(320, easing = FastOutSlowInEasing)
-    AnimatedContent(
-        targetState = open, modifier = modifier, label = "workout",
-        transitionSpec = {
-            if (targetState != null) (slideInHorizontally(spec) { it } + fadeIn(tween(200))).togetherWith(slideOutHorizontally(spec) { -it / 5 } + fadeOut(tween(200)))
-            else (slideInHorizontally(spec) { -it / 5 } + fadeIn(tween(200))).togetherWith(slideOutHorizontally(spec) { it } + fadeOut(tween(200)))
-        },
-    ) { shown ->
-    if (shown != null) {
+    val seen = remember { reselected }
+    LaunchedEffect(reselected) { if (reselected != seen) open = null }
+    MorphHost(open, onBack = { open = null }, modifier = modifier) { shown ->
+    if (shown != null) MorphPage("workout-${shown.start}") {
         WorkoutDetail(
             shown, remember(shown, data) { data?.hr(shown).orEmpty() }, remember(shown, data) { data?.route(shown).orEmpty() },
             onBack = { open = null },
@@ -121,9 +106,9 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column(Modifier.padding(top = 8.dp)) {
-                Text("Workouts", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.Text)
-                Text("Recorded on your watch or started here", color = Palette.Muted, fontSize = 13.sp)
+            Column(Modifier.reveal().padding(top = 8.dp)) {
+                DotText("WORKOUTS", dot = 4.dp, modifier = Modifier.padding(bottom = 8.dp))
+                Text("Recorded on your watch or started here", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
             }
         }
 
@@ -142,7 +127,11 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
                             onClick = { Workouts.start(context, type) },
                             colors = ButtonDefaults.buttonColors(containerColor = Palette.Fitness, contentColor = Palette.Bg),
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Start ${WorkoutTypes.name(type)}") }
+                        ) {
+                            androidx.compose.animation.AnimatedContent(targetState = type, label = "Workout choice") { choice ->
+                                Text("Start ${WorkoutTypes.name(choice)}")
+                            }
+                        }
                         Text(
                             "Timed by the phone, measured by the watch. For a route and detailed heart rate, start it on the watch instead.",
                             color = Palette.Muted, fontSize = 12.sp,
@@ -150,7 +139,7 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
                     } else {
                         Label(WorkoutTypes.name(a.type), Palette.Fitness)
                         DotText(clock((now - a.startMs) / 1000), dot = 7.dp)
-                        Text("Started ${time(a.startMs / 1000)}", color = Palette.Muted, fontSize = 13.sp)
+                        Text("Started ${time(a.startMs / 1000)}", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
                         Button(
                             onClick = { Workouts.stop(context); scope.launch { delay(1500); reload++ } },
                             colors = ButtonDefaults.buttonColors(containerColor = Palette.Heart, contentColor = Palette.Bg),
@@ -165,7 +154,7 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
             Card {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Label("Save workouts to Health Connect", Palette.Steps)
-                    Text("So other fitness apps can see them too.", color = Palette.Muted, fontSize = 13.sp)
+                    Text("So other fitness apps can see them too.", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
                     FilledTonalButton(onClick = { permission.launch(setOf(HealthWriter.EXERCISE)) }) { Text("Allow") }
                 }
             }
@@ -176,7 +165,7 @@ fun WorkoutsScreen(modifier: Modifier = Modifier) {
         if (list.isEmpty()) item {
             Text(
                 "No workouts yet. Workouts recorded on the watch appear here after it syncs.",
-                color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(4.dp),
+                color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(4.dp),
             )
         }
         items(list, key = { "${it.fromPhone}-${it.start}" }) { w ->
@@ -223,11 +212,11 @@ private fun WeekSummary(list: List<WorkoutRec>) {
 
 @Composable
 private fun WorkoutRow(w: WorkoutRec, hr: List<Int>, onClick: () -> Unit) {
-    Card(Modifier.clickable(onClick = onClick)) {
+    Card(Modifier.morph("workout-${w.start}").pressable(onClick = onClick)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(WorkoutTypes.name(w.type), color = Palette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(day(w.start), color = Palette.Muted, fontSize = 13.sp)
+                Text(day(w.start), color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
             }
             Text(
                 listOfNotNull(
@@ -236,7 +225,7 @@ private fun WorkoutRow(w: WorkoutRec, hr: List<Int>, onClick: () -> Unit) {
                     w.kcal.takeIf { it > 0 }?.let { "$it kcal" },
                     w.avgHr.takeIf { it > 0 }?.let { "$it bpm" },
                 ).joinToString(" · "),
-                color = Palette.Muted, fontSize = 13.sp,
+                color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp,
             )
             if (hr.size >= 8) Sparkline(hr, Modifier.fillMaxWidth().height(30.dp).padding(top = 4.dp))
         }

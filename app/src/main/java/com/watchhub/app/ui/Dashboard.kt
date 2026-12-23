@@ -2,7 +2,7 @@ package com.watchhub.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.animation.animateContentSize
+
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,6 +43,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -51,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,12 +99,12 @@ fun Dashboard(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SmallStat(
-                        "SpO2", snapshot.spo2?.let { Format.whole(it) + "%" } ?: "--",
+                        "spo2", "SpO2", snapshot.spo2?.let { Format.whole(it) + "%" } ?: "--",
                         snapshot.spo2Time?.let { "at " + Format.clock(it) } ?: "no reading",
                         Palette.Oxygen, Modifier.weight(1f), { onOpen("spo2") },
                     )
                     SmallStat(
-                        "VO₂ max", Format.oneDecimal(snapshot.vo2Max),
+                        "vo2", "VO₂ max", Format.oneDecimal(snapshot.vo2Max),
                         "ml/kg/min", Palette.Fitness, Modifier.weight(1f), { onOpen("vo2") },
                     )
                 }
@@ -124,9 +127,9 @@ fun Dashboard(
 
 @Composable
 private fun Header(s: HealthSnapshot, syncing: Boolean, onSyncWatch: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(Modifier.fillMaxWidth().reveal().padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMM")), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Text, modifier = Modifier.weight(1f))
+            Text(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM")), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Palette.Text, modifier = Modifier.weight(1f))
             FilledTonalButton(onClick = onSyncWatch, enabled = !syncing) {
                 if (syncing) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.Text)
@@ -134,7 +137,7 @@ private fun Header(s: HealthSnapshot, syncing: Boolean, onSyncWatch: () -> Unit)
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(6.dp))
-                Text(if (syncing) "Syncing" else "Sync watch")
+                Text(if (syncing) "Syncing" else "Sync")
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -159,13 +162,14 @@ internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit
             .clip(RoundedCornerShape(24.dp))
             .background(Palette.Card)
             .border(1.dp, Palette.Border, RoundedCornerShape(24.dp))
-            .animateContentSize(androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
+
             .padding(18.dp)
     ) { content() }
 }
 
-/** Makes a whole card open its page. */
-private fun opens(onOpen: () -> Unit) = Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onOpen)
+/** Makes a whole card open its page, which grows out of the card ([key] is the page's name). */
+@Composable
+private fun opens(key: String, onOpen: () -> Unit) = Modifier.morph(key).pressable(onClick = onOpen)
 
 /** The line at the bottom of a card that opens a page. */
 @Composable
@@ -180,7 +184,7 @@ internal fun Label(text: String, @Suppress("UNUSED_PARAMETER") color: Color) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(Palette.Accent))
         Spacer(Modifier.width(10.dp))
         Text(
-            text.uppercase(), color = Palette.Muted, fontSize = 11.sp, letterSpacing = 1.6.sp, fontFamily = Mono,
+            text.uppercase(), color = Palette.Text, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 1.sp, fontFamily = Mono,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -188,21 +192,17 @@ internal fun Label(text: String, @Suppress("UNUSED_PARAMETER") color: Color) {
 
 @Composable
 private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit, onOpen: () -> Unit) {
-    Card(opens(onOpen)) {
+    Card(opens("steps", onOpen).reveal(80)) {
       Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Label("Steps today", Palette.Steps)
                 Spacer(Modifier.height(10.dp))
-                DotText(Format.number(s.stepsToday).replace(",", ""), dot = 6.dp)
+                // Rolls up to the new total after a sync.
+                val steps by androidx.compose.animation.core.animateIntAsState((s.stepsToday ?: 0L).toInt(), androidx.compose.animation.core.tween(900), label = "steps")
+                DotText(if (s.stepsToday == null) Format.number(null) else "$steps", dot = 6.dp)
                 Spacer(Modifier.height(6.dp))
                 Text("of ${Format.number(s.stepsGoal)} goal", color = Palette.Muted, fontSize = 13.sp)
-                Spacer(Modifier.height(14.dp))
-                StatGrid {
-                    MiniValue(Modifier.weight(1f), Format.oneDecimal(s.distanceKm), "km")
-                    MiniValue(Modifier.weight(1f), Format.whole(s.activeKcal), "active kcal")
-                    MiniValue(Modifier.weight(1f), Format.whole(s.totalKcal), "total kcal")
-                }
             }
             val progress = ((s.stepsToday ?: 0L).toFloat() / s.stepsGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
             Ring(progress, Palette.Steps, Modifier.size(110.dp)) {
@@ -210,11 +210,17 @@ private fun StepsCard(s: HealthSnapshot, onAddSteps: () -> Unit, onOpen: () -> U
             }
         }
         Spacer(Modifier.height(14.dp))
+        StatGrid(columns = 3) {
+            MiniValue(Modifier.weight(1f), Format.oneDecimal(s.distanceKm), "km")
+            MiniValue(Modifier.weight(1f), Format.whole(s.activeKcal), "Active kcal")
+            MiniValue(Modifier.weight(1f), Format.whole(s.totalKcal), "Total kcal")
+        }
+        Spacer(Modifier.height(12.dp))
         StepSourcesBlock(s)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Watch missed a walk?",
+                "Missed a walk?",
                 color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f),
             )
             FilledTonalButton(onClick = onAddSteps) {
@@ -235,7 +241,17 @@ private fun StepSourcesBlock(s: HealthSnapshot) {
     val phone = s.stepsPhoneToday ?: 0L
     val counted = s.stepsPhoneCounted ?: 0L
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, Palette.Border, RoundedCornerShape(14.dp)).padding(12.dp)) {
-        Text("SOURCES", color = Palette.Muted, fontSize = 10.sp, fontFamily = Mono, letterSpacing = 1.6.sp)
+        val expanded = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+        val turn by androidx.compose.animation.core.animateFloatAsState(if (expanded.value) 180f else 0f, label = "Source disclosure")
+        Row(Modifier.fillMaxWidth().pressable(10.dp) { expanded.value = !expanded.value }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Step sources", color = Palette.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Icon(androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown,
+                if (expanded.value) "Collapse" else "Expand", tint = Palette.Muted,
+                modifier = Modifier.graphicsLayer { rotationZ = turn })
+        }
+        androidx.compose.animation.AnimatedVisibility(visible = expanded.value) {
+            Column {
         Spacer(Modifier.height(6.dp))
         SourceRow("Watch", Format.number(watch), null)
         SourceRow(
@@ -248,17 +264,20 @@ private fun StepSourcesBlock(s: HealthSnapshot) {
             },
         )
         if (s.manualStepsToday > 0) SourceRow("Added by hand", Format.number(s.manualStepsToday), null)
+            }
+        }
     }
 }
 
 @Composable
 private fun SourceRow(name: String, value: String, note: String?) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(name, color = Palette.Text, fontSize = 13.sp)
-            if (note != null) Text(note, color = Palette.Muted, fontSize = 11.sp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, color = Palette.Text, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Text(value, color = Palette.Text, fontSize = 14.sp, lineHeight = 19.sp, fontFamily = Mono)
         }
-        Text(value, color = Palette.Text, fontSize = 14.sp, fontFamily = Mono)
+        if (note != null) Text(note, color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
@@ -266,7 +285,7 @@ private fun SourceRow(name: String, value: String, note: String?) {
 internal fun MiniValue(modifier: Modifier, value: String, unit: String) {
     Column(modifier) {
         Text(value, color = Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Text(unit, color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(unit, color = Palette.Muted, fontSize = 13.sp, lineHeight = 17.sp)
     }
 }
 
@@ -276,6 +295,7 @@ private fun Ring(progress: Float, color: Color, modifier: Modifier, center: @Com
     val p by androidx.compose.animation.core.animateFloatAsState(
         progress.coerceIn(0f, 1f), androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "ring",
     )
+    val drawn by rememberDrawIn(1000)
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val dots = 48
@@ -284,9 +304,9 @@ private fun Ring(progress: Float, color: Color, modifier: Modifier, center: @Com
             val dotR = 3.dp.toPx()
             for (i in 0 until dots) {
                 val a = Math.toRadians(i * 360.0 / dots - 90)
-                val on = i < (p * dots).toInt() || (p > 0f && i == 0)
+                val on = i < (p * drawn * dots).toInt() || (p > 0f && i == 0)
                 drawCircle(
-                    if (on) color else Palette.Track, if (on) dotR else dotR * 0.8f,
+                    if (on && i == (p * drawn * dots).toInt() - 1) Palette.Accent else if (on) color else Palette.Track, if (on) dotR else dotR * 0.8f,
                     Offset(mid.x + (r * kotlin.math.cos(a)).toFloat(), mid.y + (r * kotlin.math.sin(a)).toFloat()),
                 )
             }
@@ -297,7 +317,7 @@ private fun Ring(progress: Float, color: Color, modifier: Modifier, center: @Com
 
 @Composable
 private fun HeartCard(s: HealthSnapshot, onOpen: () -> Unit) {
-    Card(opens(onOpen)) {
+    Card(opens("heart", onOpen).reveal(120)) {
         Column {
             Label("Heart rate", Palette.Heart)
             Spacer(Modifier.height(10.dp))
@@ -333,6 +353,7 @@ private fun HrChart(points: List<HrPoint>, modifier: Modifier) {
         }
         return
     }
+    val drawn by rememberDrawIn(1000)
     Canvas(modifier) {
         val minT = points.first().time.toFloat()
         val maxT = points.last().time.toFloat()
@@ -348,14 +369,16 @@ private fun HrChart(points: List<HrPoint>, modifier: Modifier) {
             lineTo(x(points.first().time), size.height)
             close()
         }
-        drawPath(fill, Palette.Heart.copy(alpha = 0.15f))
-        drawPath(line, Palette.Heart, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        clipRect(right = size.width * drawn) {
+            drawPath(fill, Palette.Heart.copy(alpha = 0.15f))
+            drawPath(line, Palette.Heart, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        }
     }
 }
 
 @Composable
 private fun SleepCard(s: HealthSnapshot, onOpen: () -> Unit) {
-    Card(opens(onOpen)) {
+    Card(opens("sleep", onOpen).reveal(100)) {
         Column {
             Label("Last sleep", Palette.Sleep)
             Spacer(Modifier.height(10.dp))
@@ -405,8 +428,8 @@ private fun SleepCard(s: HealthSnapshot, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun SmallStat(title: String, value: String, sub: String, color: Color, modifier: Modifier, onOpen: () -> Unit) {
-    Box(modifier.then(opens(onOpen)).background(Palette.Card).border(1.dp, Palette.Border, RoundedCornerShape(24.dp)).padding(18.dp)) {
+private fun SmallStat(key: String, title: String, value: String, sub: String, color: Color, modifier: Modifier, onOpen: () -> Unit) {
+    Box(modifier.then(opens(key, onOpen)).background(Palette.Card).border(1.dp, Palette.Border, RoundedCornerShape(24.dp)).padding(18.dp)) {
         Column {
             Label(title, color)
             Spacer(Modifier.height(10.dp))
@@ -422,7 +445,7 @@ private fun WeekCard(days: List<DaySteps>, goal: Long, onOpen: (java.time.LocalD
     // The bars pick a day; the rest of the card opens that day (or today).
     var picked by remember(days.size) { mutableStateOf<Int?>(null) }
     val day = java.time.LocalDate.now().minusDays((days.lastIndex - (picked ?: days.lastIndex)).toLong())
-    Card(opens { onOpen(day) }) {
+    Card(opens("week") { onOpen(day) }) {
         Column {
             Label("Steps · last 7 days", Palette.Steps)
             Spacer(Modifier.height(14.dp))
@@ -430,6 +453,7 @@ private fun WeekCard(days: List<DaySteps>, goal: Long, onOpen: (java.time.LocalD
                 Text("No step history yet", color = Palette.Muted, fontSize = 13.sp)
                 return@Column
             }
+            val drawn by rememberDrawIn()
             val max = maxOf(days.maxOf { it.steps }, goal).toFloat().coerceAtLeast(1f)
             Row(
                 Modifier.fillMaxWidth().height(120.dp),
@@ -448,7 +472,7 @@ private fun WeekCard(days: List<DaySteps>, goal: Long, onOpen: (java.time.LocalD
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Canvas(Modifier.fillMaxWidth().height(96.dp)) {
-                            val h = size.height * (d.steps / max)
+                            val h = size.height * (d.steps / max) * stagger(drawn, i, days.size)
                             val goalY = size.height - size.height * (goal / max)
                             drawRoundRect(
                                 color = if (d.steps >= goal) Palette.Steps else if (isToday) Palette.Steps.copy(alpha = 0.7f) else Palette.Track,

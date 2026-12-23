@@ -20,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -35,13 +37,13 @@ import androidx.compose.ui.unit.sp
  */
 object Palette {
     val Bg = Color(0xFF000000)
-    val Card = Color(0xFF0E0E0F)
+    val Card = Color(0xFF131315)
     val CardHigh = Color(0xFF1A1A1B)
-    val Border = Color(0xFF242426)
+    val Border = Color(0xFF303034)
     val Text = Color(0xFFF5F5F5)
-    val Muted = Color(0xFF8C8C8F)
+    val Muted = Color(0xFFB5B5BA)
     val Track = Color(0xFF2A2A2C)
-    val Accent = Color(0xFFD71920)
+    val Accent = Color(0xFFE1242B)
 
     // Metric colours: mostly white and greys, red where it matters.
     val Steps = Color(0xFFF5F5F5)
@@ -82,24 +84,27 @@ fun WatchHubTheme(content: @Composable () -> Unit) {
     )
 }
 
-/** A pill-shaped option switch. The selected pill fades in white. */
+/** A pill-shaped option switch. The white pill slides to the selected option. */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
             .clip(RoundedCornerShape(50)).background(Palette.Card)
-            .then(Modifier.padding(4.dp)),
+            .padding(4.dp).slidingPill(selected, options.size, Palette.Text),
     ) {
         options.forEachIndexed { i, o ->
-            val bg by animateColorAsState(if (i == selected) Palette.Text else Color.Transparent, tween(220), label = "seg")
             val fg by animateColorAsState(if (i == selected) Palette.Bg else Palette.Muted, tween(220), label = "segText")
             Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(50)).background(bg)
-                    .clickable(remember { MutableInteractionSource() }, null) { onSelect(i) }
+                Modifier.weight(1f).clip(RoundedCornerShape(50))
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        if (i != selected) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                        onSelect(i)
+                    }
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(o.uppercase(), color = fg, fontSize = 12.sp, fontFamily = Mono, letterSpacing = 1.5.sp, fontWeight = FontWeight.Medium)
+                Text(o.uppercase(), color = fg, fontSize = 13.sp, lineHeight = 18.sp, fontFamily = Mono, letterSpacing = 0.7.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -113,13 +118,13 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 fun DotText(text: String, dot: Dp, color: Color = Palette.Text, modifier: Modifier = Modifier) {
     val glyphs = text.uppercase().map { DOT_GLYPHS[it] }
     val cols = glyphs.sumOf { (it?.first()?.length ?: 3) + 1 } - 1
-    Canvas(modifier.size(width = dot * cols.coerceAtLeast(1), height = dot * 7)) {
-        val d = dot.toPx()
-        var x = 0f
+    Canvas(modifier.semantics { contentDescription = text }.size(width = dot * cols.coerceAtLeast(1), height = dot * 7)) {
+        val d = minOf(dot.toPx(), size.width / cols.coerceAtLeast(1), size.height / 7)
+        var x = (size.width - d * cols) / 2f
         for (g in glyphs) {
             if (g == null) { x += 4 * d; continue }
             for ((row, line) in g.withIndex()) for ((col, ch) in line.withIndex()) {
-                if (ch == '#') drawCircle(color, d * 0.42f, Offset(x + col * d + d / 2, row * d + d / 2))
+                if (ch == '#') drawCircle(color, d * 0.42f, Offset(x + col * d + d / 2, (size.height - 7*d)/2 + row * d + d / 2))
             }
             x += (g.first().length + 1) * d
         }

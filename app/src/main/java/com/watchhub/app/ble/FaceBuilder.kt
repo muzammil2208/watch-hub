@@ -57,7 +57,7 @@ data class FaceDesign(
  */
 object FaceBuilder {
     const val SIZE = 466
-    private const val PREVIEW = 270
+    internal const val PREVIEW = 270
 
     // ---------- drawing ----------
 
@@ -214,10 +214,10 @@ object FaceBuilder {
 
     // ---------- file ----------
 
-    private class Pic(val bytes: ByteArray)
+    internal class Pic(val bytes: ByteArray)
 
     /** Little-endian bytes. */
-    private class Out {
+    internal class Out {
         val o = ByteArrayOutputStream()
         fun u8(vararg v: Int) = apply { v.forEach { o.write(it) } }
         fun u16(vararg v: Int) = apply { v.forEach { o.write(it and 255); o.write(it shr 8 and 255) } }
@@ -227,9 +227,38 @@ object FaceBuilder {
     }
 
     /** Hands out picture numbers while the table is written; offsets are filled in on the second pass. */
-    private class Pics {
+    internal class Pics {
         val list = mutableListOf<Pic>()
         fun add(b: List<Bitmap>, alpha: Boolean): IntRange { val s = list.size; b.forEach { list += Pic(picture(it, alpha)) }; return s until list.size }
+    }
+
+    /** Where each picture ends up in the file. */
+    internal class Refs(private val pics: Pics, start: Int) {
+        private var at = start
+        private val offset = pics.list.map { p -> at.also { at += p.bytes.size } }
+        fun write(o: Out, r: IntRange) {
+            val sizes = r.map { pics.list[it].bytes.size }
+            if (sizes.any { it > 0xffff }) { check(sizes.size == 1) { "A picture in a set is too big" }; o.u8(0x01); o.u16(1); o.u32(offset[r.first]) }
+            else { o.u8(0x61); o.u16(sizes.size); o.u32(offset[r.first]); o.u16(*sizes.toIntArray()) }
+        }
+    }
+
+    internal fun Out.geo(refs: Refs, x: Int, y: Int, w: Int, h: Int, src: Int, top: Int, r: IntRange) = rec(0x01) {
+        u16(x, y, w, h); u8(0, 0, 0, 0, 0); u16(src, top); u8(0); refs.write(this, r)
+    }
+
+    internal fun Out.thumb(refs: Refs, r: IntRange) = rec(0x28) { rec(0x08) { u8(0, 0, 0, 0, 0); refs.write(this, r) } }
+
+    /** Puts a face file together. [table] writes the layout; it runs twice, first only to learn its size. */
+    internal fun assemble(name: String, pics: Pics, table: Out.(Refs) -> Unit): ByteArray {
+        fun bytes(start: Int) = Refs(pics, start).let { r -> Out().rec(0x20) { table(r) }.o.toByteArray() }
+        val first = 36 + bytes(0).size
+        val t = bytes(first)
+        check(first == 36 + t.size)
+        val body = ByteArrayOutputStream().apply { pics.list.forEach { write(it.bytes) } }.toByteArray()
+        val rest = Out().u32(1).raw(name.asciiName(14).copyOf(15)).u8(8).u32(first + body.size).u32(body.size).u32(crc(body)).o.toByteArray()
+        val header = Out().u32(crc(rest + t)).raw(rest).o.toByteArray()
+        return header + t + body + header
     }
 
     fun build(d: FaceDesign): ByteArray {
@@ -264,64 +293,43 @@ object FaceBuilder {
         val back2 = pics.add(listOf(stillBack), false)
         val big2 = pics.add(digits.map { timeCell(still, it, plan, dimInk) }, true)
 
-        fun table(start: Int): ByteArray {
-            var at = start
-            val offset = pics.list.map { p -> at.also { at += p.bytes.size } }
-            fun Out.ref(r: IntRange) {
-                val sizes = r.map { pics.list[it].bytes.size }
-                if (sizes.any { it > 0xffff }) { check(sizes.size == 1); u8(0x01); u16(1); u32(offset[r.first]) }
-                else { u8(0x61); u16(sizes.size); u32(offset[r.first]); u16(*sizes.toIntArray()) }
-            }
-            fun Out.geo(x: Int, y: Int, w: Int, h: Int, src: Int, top: Int, r: IntRange) = rec(0x01) {
-                u16(x, y, w, h); u8(0, 0, 0, 0, 0); u16(src, top); u8(0); ref(r)
-            }
-            fun Out.thumb(r: IntRange) = rec(0x28) { rec(0x08) { u8(0, 0, 0, 0, 0); ref(r) } }
-            fun Out.still(r: IntRange) = rec(0x30) { geo(0, 0, SIZE, SIZE, 0, 0, r) }
-            fun Out.twoDigits(x: Int, y: Int, src: Int, top: Int, r: IntRange) = rec(0x60) { geo(x, y, 0, 0, src, top, r); rec(0x40) { u8(0x82) } }
+        return assemble(d.name, pics) { refs ->
+            fun Out.still(r: IntRange) = rec(0x30) { geo(refs, 0, 0, SIZE, SIZE, 0, 0, r) }
+            fun Out.twoDigits(x: Int, y: Int, src: Int, top: Int, r: IntRange) = rec(0x60) { geo(refs, x, y, 0, 0, src, top, r); rec(0x40) { u8(0x82) } }
             fun Out.time(r: IntRange) { twoDigits(plan.hourX, plan.hourY, 0x07, 0, r); twoDigits(plan.minuteX, plan.minuteY, 0x0b, 60, r) }
-            return Out().rec(0x20) {
-                rec(0x21) {
-                    rec(0x86) { raw(d.name.asciiName(63).copyOf(64)) }
-                    thumb(preview)
-                    still(back)
-                    time(big)
-                    // Only while the watch uses 12-hour time.
-                    rec(0x30) { geo(plan.ampmX, plan.ampmY, 0, 0, 0x13, 0, ampm); rec(0x02) { u8(1, 0x14, 1, 0, 0, 0) } }
-                    if (days != null && dayNum != null) {
-                        rec(0x30) { geo(plan.dateX, plan.dateY, 0, 0, 0x18, 7, days) }
-                        twoDigits(plan.dateX + 78, plan.dateY, 0x17, 60, dayNum)
-                    }
-                    if (small != null) shown.forEachIndexed { i, v ->
-                        val (x, y) = plan.slot(i, shown.size)
-                        val thousands = v == FaceData.STEPS || v == FaceData.CALORIES
-                        val w = 118
-                        // A box that centres what is inside it.
-                        rec(0x68) {
-                            rec(0x48) { u16(x - w / 2, y, w, plan.smallH); u8(0x0a); raw(ByteArray(12)) }
-                            rec(0x60) {
-                                geo(0, 0, 0x8000, 0, v.source, 0, if (thousands) small else small.first..small.first + 9)
-                                rec(0x40) { u8(if (thousands) 5 else 3) }
-                            }
+            rec(0x21) {
+                rec(0x86) { raw(d.name.asciiName(63).copyOf(64)) }
+                thumb(refs, preview)
+                still(back)
+                time(big)
+                // Only while the watch uses 12-hour time.
+                rec(0x30) { geo(refs, plan.ampmX, plan.ampmY, 0, 0, 0x13, 0, ampm); rec(0x02) { u8(1, 0x14, 1, 0, 0, 0) } }
+                if (days != null && dayNum != null) {
+                    rec(0x30) { geo(refs, plan.dateX, plan.dateY, 0, 0, 0x18, 7, days) }
+                    twoDigits(plan.dateX + 78, plan.dateY, 0x17, 60, dayNum)
+                }
+                if (small != null) shown.forEachIndexed { i, v ->
+                    val (x, y) = plan.slot(i, shown.size)
+                    val thousands = v == FaceData.STEPS || v == FaceData.CALORIES
+                    val w = 118
+                    // A box that centres what is inside it.
+                    rec(0x68) {
+                        rec(0x48) { u16(x - w / 2, y, w, plan.smallH); u8(0x0a); raw(ByteArray(12)) }
+                        rec(0x60) {
+                            geo(refs, 0, 0, 0x8000, 0, v.source, 0, if (thousands) small else small.first..small.first + 9)
+                            rec(0x40) { u8(if (thousands) 5 else 3) }
                         }
                     }
                 }
-                rec(0x22) { thumb(preview2); still(back2); time(big2) }
-            }.o.toByteArray()
+            }
+            rec(0x22) { thumb(refs, preview2); still(back2); time(big2) }
         }
-
-        val first = 36 + table(0).size
-        val table = table(first)
-        check(first == 36 + table.size)
-        val body = ByteArrayOutputStream().apply { pics.list.forEach { write(it.bytes) } }.toByteArray()
-        val rest = Out().u32(1).raw(d.name.asciiName(14).copyOf(15)).u8(8).u32(first + body.size).u32(body.size).u32(crc(body)).o.toByteArray()
-        val header = Out().u32(crc(rest + table)).raw(rest).o.toByteArray()
-        return header + table + body + header
     }
 
     private fun timeCell(d: FaceDesign, ch: Char, plan: Plan, color: Int): Bitmap =
         Bitmap.createBitmap(plan.digitW, plan.digitH, Bitmap.Config.ARGB_8888).also { glyph(Canvas(it), d, ch, 0f, 0f, plan.digitW - plan.gap, plan.digitH, color) }
 
-    private fun String.asciiName(max: Int): ByteArray = filter { it.code in 32..126 }.trim().ifEmpty { "My face" }.take(max).toByteArray(Charsets.US_ASCII)
+    internal fun String.asciiName(max: Int): ByteArray = filter { it.code in 32..126 }.trim().ifEmpty { "My face" }.take(max).toByteArray(Charsets.US_ASCII)
 
     /** CRC32 with a zero start value and no final inversion. */
     private fun crc(b: ByteArray): Int {

@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -105,6 +106,7 @@ fun TimeLineChart(
 ) {
     if (points.isEmpty() || xEnd <= xStart) return
     val measurer = rememberTextMeasurer()
+    val drawn by rememberDrawIn(900)
     var picked by remember(points) { mutableStateOf<ChartPoint?>(null) }
     var width by remember { mutableStateOf(1f) }
     var left by remember { mutableStateOf(0f) }
@@ -150,19 +152,19 @@ fun TimeLineChart(
                 if (last != null && p.x - last.x > maxGap) runs += mutableListOf<ChartPoint>()
                 runs.last() += p
             }
-            for (run in runs) {
+            clipRect(right = axisW + (size.width - axisW) * drawn) { for (run in runs) {
                 if (run.size == 1) { drawCircle(color, 2.dp.toPx(), Offset(px(run[0].x), py(run[0].y))); continue }
                 val line = Path().apply { run.forEachIndexed { i, p -> if (i == 0) moveTo(px(p.x), py(p.y)) else lineTo(px(p.x), py(p.y)) } }
                 val area = Path().apply { addPath(line); lineTo(px(run.last().x), bottom); lineTo(px(run.first().x), bottom); close() }
                 drawPath(area, color.copy(alpha = 0.10f))
                 drawPath(line, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
+            } }
             if (average != null && average in lo..hi) {
                 val y = py(average)
                 drawLine(Palette.Muted, Offset(axisW, y), Offset(right, y), 1.5.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
             }
-            if (mark != null && picked == null) {
+            if (mark != null && picked == null && drawn == 1f) {
                 val c = Offset(px(mark.first.x), py(mark.first.y))
                 drawCircle(Palette.Card, 6.dp.toPx(), c); drawCircle(color, 4.dp.toPx(), c)
                 val above = c.y - axisH - 8.dp.toPx()

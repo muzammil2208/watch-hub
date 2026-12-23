@@ -41,6 +41,7 @@ internal fun HourChart(d: StepDay) {
     var picked by remember(d) { mutableStateOf<Int?>(null) }
     var left by remember { mutableStateOf(0f) }
     var width by remember { mutableStateOf(1f) }
+    val drawn by rememberDrawIn()
     val max = d.hourly.max().coerceAtLeast(20)
     val step = axisStep(max.toFloat())
     val top = (ceil(max / step.toDouble()) * step).toInt()
@@ -62,7 +63,7 @@ internal fun HourChart(d: StepDay) {
         val w = slot - 3.dp.toPx()
         d.hourly.forEachIndexed { h, v ->
             if (v < max / 100f) return@forEachIndexed // too small to see: read it by dragging
-            val bh = ((bottom - y0) * v / top).coerceAtLeast(2.dp.toPx())
+            val bh = ((bottom - y0) * v / top * stagger(drawn, h, 24)).coerceAtLeast(2.dp.toPx())
             val x = axisW + slot * h + (slot - w) / 2
             val c = if (picked == h) Palette.Accent else Palette.Text
             val r = minOf(4.dp.toPx(), bh / 2, w / 2)
@@ -105,6 +106,7 @@ internal fun WeekChart(
     val m = rememberTextMeasurer()
     var left by remember { mutableStateOf(0f) }
     var width by remember { mutableStateOf(1f) }
+    val drawn by rememberDrawIn()
     val vals = days.indices.map(range)
     val hiV = maxOf(vals.maxOf { it?.second ?: 0f }, line ?: 0f)
     val loV = base ?: vals.mapNotNull { it?.first }.minOrNull() ?: 0f
@@ -141,12 +143,12 @@ internal fun WeekChart(
             if (base != null && b <= base) return@forEachIndexed
             val c = if (on) Palette.Text else Palette.Light
             if (base != null) {
-                val h = (y(a) - y(b)).coerceAtLeast(2.dp.toPx())
+                val h = ((y(a) - y(b)) * stagger(drawn, i, days.size)).coerceAtLeast(2.dp.toPx())
                 val r = minOf(4.dp.toPx(), h / 2)
                 drawRoundRect(c, Offset(cx - w / 2, y(a) - h), Size(w, h), CornerRadius(r))
                 drawRect(c, Offset(cx - w / 2, y(a) - r), Size(w, r))
             } else {
-                val h = (y(a) - y(b)).coerceAtLeast(w)
+                val h = ((y(a) - y(b)) * stagger(drawn, i, days.size)).coerceAtLeast(w)
                 drawRoundRect(c, Offset(cx - w / 2, (y(a) + y(b)) / 2 - h / 2), Size(w, h), CornerRadius(w / 2))
             }
         }

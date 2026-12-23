@@ -182,10 +182,16 @@ class FaceIds(context: android.content.Context) {
     private val prefs = context.applicationContext.getSharedPreferences("watch_face_ids", android.content.Context.MODE_PRIVATE)
 
     init {
-        // Seen in Nothing X's install of Radar Sweep.
-        if (!prefs.contains("26")) prefs.edit().putString("26", "Radar Sweep").apply()
+        // The watch reports only ids. These are the ids Nothing X gives its own faces.
+        val e = prefs.edit()
+        KNOWN.forEach { (id, name) -> if (!prefs.contains(id.toString())) e.putString(id.toString(), name) }
+        e.apply()
     }
 
     fun name(id: Int): String? = prefs.getString(id.toString(), null)
     fun set(id: Int, name: String) = prefs.edit().putString(id.toString(), name).apply()
+
+    private companion object {
+        val KNOWN = mapOf(19 to "SlopeTime", 24 to "Multifunction", 26 to "Radar Sweep", 108 to "SportPulse", 119 to "InfoHub")
+    }
 }

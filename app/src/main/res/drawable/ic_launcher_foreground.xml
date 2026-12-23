@@ -1,13 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- watch body -->
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="4"
-        android:pathData="M40,34 h28 a6,6 0 0 1 6,6 v28 a6,6 0 0 1 -6,6 h-28 a6,6 0 0 1 -6,-6 v-28 a6,6 0 0 1 6,-6 z" />
-    <!-- straps -->
-    <path android:fillColor="#FFFFFFFF" android:pathData="M44,24 h20 v8 h-20 z M44,76 h20 v8 h-20 z" />
-    <!-- pulse line -->
-    <path android:fillColor="#00000000" android:strokeColor="#FFFF4D4D" android:strokeWidth="3.5"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M39,55 h8 l4,-8 l6,16 l4,-8 h8" />
+    <path android:fillColor="#989DA3" android:pathData="M43,23h22l2,8H41z M41,77h26l-2,8H43z M81,49h2q2,0 2,2v6q0,2 -2,2h-2z"/>
+    <path android:strokeColor="#DCE0E4" android:strokeWidth="4.5"
+        android:pathData="M54,29a25,25 0,1 1,0,50a25,25 0,1 1,0,-50"/>
+    <path android:strokeColor="#AEB3BA" android:strokeWidth="2" android:strokeLineCap="round"
+        android:pathData="M54.00,35.00L54.00,38.00 M63.50,37.55L63.00,38.41 M70.45,44.50L69.59,45.00 M73.00,54.00L70.00,54.00 M70.45,63.50L69.59,63.00 M63.50,70.45L63.00,69.59 M54.00,73.00L54.00,70.00 M44.50,70.45L45.00,69.59 M37.55,63.50L38.41,63.00 M35.00,54.00L38.00,54.00 M37.55,44.50L38.41,45.00 M44.50,37.55L45.00,38.41"/>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:pathData="M45,48L54,54L65,44"/>
+    <path android:strokeColor="#FF4937" android:strokeWidth="1.8" android:strokeLineCap="round"
+        android:pathData="M52,50L62,70"/>
+    <path android:fillColor="#FF4937" android:pathData="M54,51a3,3 0,1 1,0,6a3,3 0,1 1,0,-6"/>
 </vector>

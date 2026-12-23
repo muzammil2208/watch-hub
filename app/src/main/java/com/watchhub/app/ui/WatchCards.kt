@@ -1,6 +1,8 @@
 package com.watchhub.app.ui
 
 import android.Manifest
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import android.content.Intent
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,7 +12,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -218,7 +223,7 @@ internal fun ContactsCard(onMessage: (String) -> Unit) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Label("Favourite contacts", Palette.Heart)
-            Text("Shown on the watch's contacts screen for quick calls (up to ${WatchContacts.MAX}).", color = Palette.Muted, fontSize = 13.sp)
+            Text("Shown on the watch's contacts screen for quick calls (up to ${WatchContacts.MAX}).", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
             contacts.forEachIndexed { i, c ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -256,9 +261,9 @@ internal fun WatchSportsCard(onMessage: (String) -> Unit) {
             Label("Workouts on the watch", Palette.Fitness)
             val l = list
             if (l == null) {
-                Text("Loading the watch's list… it's read when the watch connects.", color = Palette.Muted, fontSize = 13.sp)
+                Text("Loading the watch's list… it's read when the watch connects.", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
             } else {
-                Text("The workouts you can start on the watch, in this order (up to ${WatchSports.MAX}).", color = Palette.Muted, fontSize = 13.sp)
+                Text("The workouts you can start on the watch, in this order (up to ${WatchSports.MAX}).", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
                 l.forEachIndexed { i, code ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(WorkoutTypes.NAMES[code] ?: "Workout type $code", color = Palette.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
@@ -309,9 +314,41 @@ internal fun FaceThumb(file: java.io.File?, size: androidx.compose.ui.unit.Dp, s
     }
 }
 
+/** Pictures of the ready-made designs, kept because drawing one takes a moment. */
+private val dialCache = android.util.LruCache<String, com.watchhub.app.ble.FaceScene>(4)
+private val artDispatcher = Dispatchers.Default.limitedParallelism(2)
+private fun cachedDial(entry: com.watchhub.app.ble.FaceGallery.Entry): com.watchhub.app.ble.FaceScene =
+    dialCache.get(entry.name) ?: entry.make().also { dialCache.put(entry.name, it) }
+
+private val designShots = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+
+@Composable
+private fun DesignThumb(entry: com.watchhub.app.ble.FaceGallery.Entry, size: androidx.compose.ui.unit.Dp) {
+    val bmp by androidx.compose.runtime.produceState(designShots[entry.name], entry) {
+        if (value == null) value = withContext(artDispatcher) {
+            designShots.getOrPut(entry.name) {
+                val shot = cachedDial(entry).render(java.time.LocalDate.now().atTime(10, 9, 36))
+                android.graphics.Bitmap.createScaledBitmap(shot, 168, 168, true).apply { prepareToDraw() }
+            }
+        }
+    }
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(size).androidx_clipCircle().border(1.dp, Palette.Track, CircleShape).background(androidx.compose.ui.graphics.Color.Black),
+    ) {
+        androidx.compose.animation.AnimatedVisibility(bmp != null, enter = androidx.compose.animation.fadeIn()) {
+            bmp?.let { Image(it.asImageBitmap(), contentDescription = "${entry.name} watch face", modifier = Modifier.size(size).androidx_clipCircle()) }
+        }
+    }
+}
+
 private fun Modifier.androidx_clipCircle() = this.clip(CircleShape)
 
 /** Watch faces: switch between installed ones, and install faces kept in Watch Hub. */
+// Only the transfer outlives the screen. A returning card observes the same progress.
+private object FaceTransfer {
+    var progress by mutableStateOf<String?>(null)
+}
+
 @Composable
 internal fun WatchFacesCard(onMessage: (String) -> Unit) {
     val context = LocalContext.current
@@ -321,7 +358,8 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
     val faceIds = remember { com.watchhub.app.ble.FaceIds(context) }
     var faces by remember { mutableStateOf<com.watchhub.app.ble.WatchFaceList?>(null) }
     var saved by remember { mutableStateOf(library.list()) }
-    var busy by remember { mutableStateOf<String?>(null) }
+    var localBusy by remember { mutableStateOf<String?>(null) }
+    val busy = FaceTransfer.progress ?: localBusy
     var naming by remember { mutableStateOf<Int?>(null) }
     var namesVersion by remember { mutableStateOf(0) }
     var making by remember { mutableStateOf(false) }
@@ -332,7 +370,90 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
         val s = com.watchhub.app.ble.WatchLink.session ?: return
         faces = runCatching { s.watchFaces() }.getOrNull()
     }
-    LaunchedEffect(link.connected) { if (link.connected) reload() }
+    val uploading = FaceTransfer.progress != null
+    LaunchedEffect(link.connected, uploading) {
+        if (link.connected && !uploading) reload()
+    }
+    LaunchedEffect(busy) { busy?.let(onMessage) } // progress shows wherever the page is scrolled to
+    // The face may have been changed on the watch while the app was away.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { if (link.connected && busy == null) scope.launch { reload() } }
+
+    val canInstall = busy == null && link.connected && faces != null
+    var pending by remember { mutableStateOf<com.watchhub.app.ble.SavedFace?>(null) }
+    fun installed(name: String) = faces?.ids?.firstOrNull { faceIds.name(it) == name }
+    fun action(name: String) = when {
+        installed(name) != null -> "Show"
+        faces?.room == false -> "Replace…"
+        else -> "Install"
+    }
+
+    /** Switches the watch to the face with [id], found in a fresh list. True if the watch now reports it as showing. */
+    suspend fun switchTo(s: com.watchhub.app.ble.WatchSession, id: Int): Result<Boolean> = runCatching {
+        val at = s.watchFaces().ids.indexOf(id)
+        require(at >= 0) { "that face isn't on the watch any more" }
+        s.selectWatchFace(at)
+        s.watchFaces().also { faces = it }.let { it.ids.getOrNull(it.current) == id }
+    }
+
+    suspend fun show(id: Int) {
+        val s = com.watchhub.app.ble.WatchLink.session ?: run { onMessage("Connect the watch first"); return }
+        localBusy = "Switching…"
+        val r = switchTo(s, id)
+        localBusy = null
+        onMessage(r.fold({ if (it) "Your watch now shows ${faceIds.name(id) ?: "that face"}" else "The watch didn't switch. Try again." }, { "Couldn't change the face: ${it.message}" }))
+        if (r.isFailure) reload()
+    }
+
+    suspend fun install(face: com.watchhub.app.ble.SavedFace, replace: Int? = null) {
+        if (FaceTransfer.progress != null || localBusy != null) return
+        val s = com.watchhub.app.ble.WatchLink.session ?: return
+        if (replace == null) {
+            installed(face.name)?.let { show(it); return }
+            if (faces?.room == false) { pending = face; return }
+        }
+        val expected = faces?.ids
+        // Finish the bounded BLE transaction even if Compose disposes this page.
+        withContext(kotlinx.coroutines.NonCancellable) {
+            FaceTransfer.progress = "Checking watch…"
+            var removed = false
+            try {
+                val bytes = withContext(Dispatchers.IO) { face.file.readBytes() }
+                require(bytes.isNotEmpty()) { "Empty face file" }
+                val before = s.watchFaces()
+                val id = (0xB0..0xFE).first { it !in before.ids }
+                if (replace != null) {
+                    check(before.ids == expected && !before.room) { "Watch faces changed. Try again." }
+                    FaceTransfer.progress = "Removing selected face…"
+                    s.removeWatchFace(replace)
+                    removed = true
+                }
+                check(s.watchFaces().room) { "Watch full. Choose a face to replace." }
+                s.installWatchFace(bytes, id) { p -> FaceTransfer.progress = "Installing ${face.name}… $p%" }
+                check(id in s.watchFaces().ids) { "The watch did not keep the new face." }
+                faceIds.set(id, face.name)
+                FaceTransfer.progress = "Switching to ${face.name}…"
+                val shown = switchTo(s, id).getOrDefault(false)
+                onMessage(if (shown) "${face.name} is on your watch" else "${face.name} installed. Tap Show to retry.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage((if (removed) "Old face removed. " else "") + "Install failed: ${e.message}")
+            } finally {
+                FaceTransfer.progress = null
+            }
+        }
+    }
+
+    /** Makes a new design's file (once) and keeps it with the saved faces. */
+    suspend fun save(entry: com.watchhub.app.ble.FaceGallery.Entry): com.watchhub.app.ble.SavedFace? {
+        saved.firstOrNull { it.name == entry.name }?.let { return it }
+        localBusy = "Making ${entry.name}…"
+        val r = withContext(Dispatchers.Default) { runCatching { library.add(entry.name, entry.make().build()) } }
+        localBusy = null
+        saved = library.list()
+        r.exceptionOrNull()?.let { onMessage("Couldn't make ${entry.name}: ${it.message}") }
+        return r.getOrNull()
+    }
 
     fun fileFor(id: Int): java.io.File? {
         namesVersion.let { }
@@ -367,29 +488,23 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
             Label("On your watch", Palette.Rem)
             val f = faces
             when {
-                !link.connected -> Text("Connect the watch to see its faces.", color = Palette.Muted, fontSize = 13.sp)
-                f == null -> Text("Reading the watch's faces…", color = Palette.Muted, fontSize = 13.sp)
+                !link.connected -> Text("Connect the watch to see its faces.", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
+                f == null -> Text("Reading the watch's faces…", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
                 else -> {
-                    Text("Tap a face to show it on the watch.", color = Palette.Muted, fontSize = 13.sp)
+                    Text("Tap a face to show it on the watch. Hold it to correct its picture.", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(f.ids.size) { i ->
                             val id = f.ids[i]
                             val file = fileFor(id)
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)
-                                .androidx_clickable(busy == null) {
-                                    if (i == f.current) { naming = id; return@androidx_clickable }
-                                    scope.launch {
-                                        val s = com.watchhub.app.ble.WatchLink.session ?: return@launch
-                                        busy = "Switching…"
-                                        val r = runCatching { s.selectWatchFace(i) }
-                                        busy = null
-                                        onMessage(r.fold({ "Watch face changed" }, { "Couldn't change the face: ${it.message}" }))
-                                        reload()
-                                    }
-                                }) {
+                                // Always asks the watch, even for the face this list thinks is showing: it may be out of date.
+                                .combinedClickable(enabled = busy == null, onLongClick = { naming = id }) { scope.launch { show(id) } }) {
                                 FaceThumb(file, 88.dp, selected = i == f.current)
-                                Text(faceIds.name(id) ?: "Face ${i + 1}", color = if (i == f.current) Palette.Steps else Palette.Text, fontSize = 12.sp, maxLines = 1)
-                                if (file == null) Text("Tap to name", color = Palette.Muted, fontSize = 10.sp, modifier = Modifier.androidx_clickable(true) { naming = id })
+                                Text(
+                                    namesVersion.let { faceIds.name(id) } ?: "Face ${i + 1}", color = if (i == f.current) Palette.Steps else Palette.Text,
+                                    fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(vertical = 4.dp),
+                                )
+                                if (file == null) Text("Choose picture", color = Palette.Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.androidx_clickable(true) { naming = id }.padding(vertical = 4.dp))
                                 if (f.ids.size > 1) Text("Remove", color = Palette.Muted, fontSize = 11.sp, modifier = Modifier.androidx_clickable(busy == null) { removing = id }.padding(6.dp))
                             }
                         }
@@ -402,8 +517,74 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
 
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val designs = com.watchhub.app.ble.FaceGallery.all
+            val pager = androidx.compose.foundation.pager.rememberPagerState { designs.size }
+            val selected = designs[pager.currentPage]
+            val have = saved.any { it.name == selected.name }
+            var ambient by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label("Face studio", Palette.Text)
+                Spacer(Modifier.weight(1f))
+                Text("%02d / %02d".format(pager.currentPage + 1, designs.size), fontFamily = Mono, color = Palette.Muted, fontSize = 12.sp)
+            }
+            androidx.compose.foundation.pager.HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxWidth()) { page ->
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().graphicsLayer {
+                    val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(page)).coerceIn(0f, 1f)
+                    scaleX = 1f - .15f * distance
+                    scaleY = scaleX
+                    alpha = 1f - .65f * distance
+                }, contentAlignment = Alignment.Center) {
+                    StudioDial(designs[page], ambient, page == pager.settledPage) { ambient = !ambient }
+                }
+            }
+            // One draw pass for the whole index. No animated layout during page drags.
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+                val pitch = minOf(12.dp.toPx(), size.width / designs.size)
+                val start = center.x - (designs.size - 1) * pitch / 2
+                designs.indices.forEach { i ->
+                    drawCircle(Palette.Track, pitch * .24f, androidx.compose.ui.geometry.Offset(start + i * pitch, center.y))
+                }
+                val position = pager.currentPage + pager.currentPageOffsetFraction
+                drawCircle(Palette.Accent, pitch * .36f, androidx.compose.ui.geometry.Offset(start + position * pitch, center.y))
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                DotText(selected.name, dot = 3.dp)
+                Text(selected.about, minLines = 2, color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Segmented(listOf("Active", "Always on"), if (ambient) 1 else 0) { ambient = it == 1 }
+            }
+            val strip = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(pager.settledPage) { strip.animateScrollToItem((pager.settledPage - 1).coerceAtLeast(0)) }
+            androidx.compose.foundation.lazy.LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(designs.size) { i ->
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.clip(CircleShape).clickable(onClickLabel = "Preview " + designs[i].name) {
+                            scope.launch { pager.animateScrollToPage(i) }
+                        }.border(2.dp, if (i == pager.currentPage) Palette.Accent else Palette.Card, CircleShape).padding(4.dp)
+                    ) { DesignThumb(designs[i], 56.dp) }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(enabled = busy == null && !have, modifier = Modifier.weight(1f), onClick = {
+                    scope.launch { if (save(selected) != null) onMessage(selected.name + " saved") }
+                }) { Text(if (have) "Saved" else "Save") }
+                androidx.compose.material3.Button(enabled = canInstall, modifier = Modifier.weight(1f), onClick = {
+                    scope.launch { save(selected)?.let { install(it) } }
+                }) { Text(action(selected.name)) }
+            }
+            Text(when {
+                !link.connected -> "Connect your watch to install. You can save designs offline."
+                installed(selected.name) != null -> "Already installed. Tap Show to switch to this face."
+                faces?.room == false -> "All slots are full. Tap Replace to choose which face to remove."
+                else -> "Swipe to browse. Tap the dial to switch displays. Health values are samples."
+            }, color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
+            busy?.let { Text(it, color = Palette.Steps, fontSize = 13.sp) }
+        }
+    }
+
+    Card {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Label("Saved in Watch Hub", Palette.Rem)
-            if (saved.isEmpty()) Text("No faces saved yet.", color = Palette.Muted, fontSize = 13.sp)
+            if (saved.isEmpty()) Text("No faces saved yet.", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
             saved.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { face ->
@@ -412,19 +593,7 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
                             Spacer(Modifier.height(6.dp))
                             Text(face.name, color = Palette.Text, fontSize = 14.sp, maxLines = 1)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(enabled = busy == null && link.connected && (faces?.room ?: false), onClick = {
-                                    scope.launch {
-                                        val s = com.watchhub.app.ble.WatchLink.session ?: return@launch
-                                        busy = "Installing ${face.name}… 0%"
-                                        val bytes = withContext(Dispatchers.IO) { face.file.readBytes() }
-                                        val id = (0xB0..0xFE).first { it !in (faces?.ids ?: emptyList()) }
-                                        val r = runCatching { s.installWatchFace(bytes, id) { p -> busy = "Installing ${face.name}… $p%" } }
-                                        busy = null
-                                        if (r.isSuccess) faceIds.set(id, face.name)
-                                        onMessage(r.fold({ "${face.name} installed" }, { "Install failed: ${it.message}" }))
-                                        reload()
-                                    }
-                                }) { Text("Install") }
+                                TextButton(enabled = canInstall, onClick = { scope.launch { install(face) } }) { Text(action(face.name)) }
                                 androidx.compose.material3.IconButton(enabled = busy == null, onClick = { deleting = face }) {
                                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Delete, contentDescription = "Delete ${face.name}", tint = Palette.Muted)
                                 }
@@ -441,6 +610,36 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
     }
     }
 
+    pending?.let { target ->
+        val ids = faces?.ids.orEmpty()
+        var chosen by remember(target, ids) { mutableStateOf<Int?>(null) }
+        fun label(id: Int) = faceIds.name(id) ?: "Face ${ids.indexOf(id) + 1}"
+        AlertDialog(
+            onDismissRequest = { pending = null }, containerColor = Palette.Card,
+            title = { Text("Install ${target.name}", color = Palette.Text) },
+            text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    Text("Watch full. Choose one face to remove.", color = Palette.Muted)
+                    ids.forEachIndexed { index, id ->
+                        TextButton(onClick = { chosen = id }) {
+                            Text("${index + 1}   ${label(id)}" + if (id == chosen) "  ✓" else "",
+                                color = if (id == chosen) Palette.Steps else Palette.Text)
+                        }
+                    }
+                    chosen?.let {
+                        Text("${label(it)} will be removed even if installation fails." +
+                            if (fileFor(it) == null) " No saved copy on this phone." else "", color = Palette.Text)
+                    }
+                }
+            },
+            confirmButton = { TextButton(enabled = canInstall && chosen != null, onClick = {
+                val id = chosen ?: return@TextButton
+                pending = null
+                scope.launch { install(target, id) }
+            }) { Text("Replace") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } }
+        )
+    }
     removing?.let { id ->
         val name = faceIds.name(id) ?: "Face ${(faces?.ids?.indexOf(id) ?: 0) + 1}"
         AlertDialog(
@@ -457,9 +656,9 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
                 removing = null
                 scope.launch {
                     val s = com.watchhub.app.ble.WatchLink.session ?: return@launch
-                    busy = "Removing…"
+                    localBusy = "Removing…"
                     val r = runCatching { s.removeWatchFace(id) }
-                    busy = null
+                    localBusy = null
                     onMessage(r.fold({ "$name removed from the watch" }, { "Couldn't remove it: ${it.message}" }))
                     reload()
                 }
@@ -483,8 +682,8 @@ internal fun WatchFacesCard(onMessage: (String) -> Unit) {
             containerColor = Palette.Card,
             title = { Text("Which face is this?", color = Palette.Text) },
             text = {
-                Column {
-                    Text("Pick the saved face it matches, so its preview can be shown.", color = Palette.Muted, fontSize = 13.sp)
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    Text("Pick the saved face it matches, so its preview can be shown.", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
                     saved.forEach { face ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().androidx_clickable(true) {
                             faceIds.set(id, face.name); namesVersion++; naming = null
@@ -530,7 +729,7 @@ internal fun QuickRepliesCard(onMessage: (String) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label("Quick replies", Palette.Oxygen)
             val l = replies
-            if (l == null) Text(if (link.connected) "Reading the watch's quick replies…" else "Connect the watch to edit quick replies.", color = Palette.Muted, fontSize = 13.sp)
+            if (l == null) Text(if (link.connected) "Reading the watch's quick replies…" else "Connect the watch to edit quick replies.", color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
             else {
                 l.forEachIndexed { i, r ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -587,6 +786,46 @@ internal fun DoNotDisturbRow(onMessage: (String) -> Unit) {
                 val r = runCatching { s.setDoNotDisturb(v) }
                 if (r.isSuccess) { on = v; onMessage(if (v) "Do Not Disturb on" else "Do Not Disturb off") }
                 else onMessage("Couldn't change Do Not Disturb")
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioDial(entry: com.watchhub.app.ble.FaceGallery.Entry, ambient: Boolean, active: Boolean, toggle: () -> Unit) {
+    val scene by androidx.compose.runtime.produceState<com.watchhub.app.ble.FaceScene?>(null, entry) {
+        value = withContext(artDispatcher) { cachedDial(entry) }
+    }
+    var minutes by remember(entry) { mutableStateOf<Int?>(null) }
+    val dial = scene
+    val frame by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, dial, ambient, minutes, active) {
+        if (dial == null) return@produceState
+        do {
+            val now = java.time.LocalDateTime.now()
+            val time = minutes?.let { now.withHour(it / 60).withMinute(it % 60).withSecond(0) } ?: now
+            value = withContext(artDispatcher) { dial.render(time, if (ambient) dial.still else dial.main).apply { prepareToDraw() } }
+            if (!active || minutes != null) break
+            kotlinx.coroutines.delay(if (ambient) (60L - now.second) * 1000 else 1000L)
+        } while (true)
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.size(222.dp).clip(CircleShape).background(Palette.Bg).border(1.dp, Palette.Border, CircleShape)
+                .clickable(onClickLabel = "Switch display", onClick = toggle),
+            contentAlignment = Alignment.Center
+        ) {
+            frame?.let { Image(it.asImageBitmap(), entry.name + if (ambient) " always on" else " active", Modifier.size(218.dp).clip(CircleShape)) }
+                ?: androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            val time = java.time.LocalTime.now()
+            androidx.compose.material3.Slider(
+                value = (minutes ?: (time.hour * 60 + time.minute)).toFloat(),
+                onValueChange = { minutes = it.toInt() }, valueRange = 0f..1439f,
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Preview time" }
+            )
+            TextButton(onClick = { minutes = null }, modifier = Modifier.semantics { contentDescription = "Return to live time" }) {
+                Text(minutes?.let { "Live ↺" } ?: "LIVE", fontFamily = Mono, color = Palette.Text)
             }
         }
     }
