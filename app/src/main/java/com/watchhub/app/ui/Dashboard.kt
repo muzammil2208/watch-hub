@@ -159,9 +159,7 @@ internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit
     Box(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Palette.Card)
-            .border(1.dp, Palette.Border, RoundedCornerShape(24.dp))
+            .glass(24.dp)
 
             .padding(18.dp)
     ) { content() }
@@ -429,7 +427,7 @@ private fun SleepCard(s: HealthSnapshot, onOpen: () -> Unit) {
 
 @Composable
 private fun SmallStat(key: String, title: String, value: String, sub: String, color: Color, modifier: Modifier, onOpen: () -> Unit) {
-    Box(modifier.then(opens(key, onOpen)).background(Palette.Card).border(1.dp, Palette.Border, RoundedCornerShape(24.dp)).padding(18.dp)) {
+    Box(modifier.then(opens(key, onOpen)).glass(24.dp).padding(18.dp)) {
         Column {
             Label(title, color)
             Spacer(Modifier.height(10.dp))

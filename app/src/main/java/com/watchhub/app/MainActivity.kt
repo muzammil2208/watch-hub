@@ -8,7 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
+import com.watchhub.app.ui.glassBackdrop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && intent?.action == ACTION_SYNC_WATCH) syncRequests.intValue++
         setContent {
             WatchHubTheme {
-                Box(Modifier.fillMaxSize().background(Palette.Bg).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {
                     AppScreen(syncRequests.intValue)
                 }
             }

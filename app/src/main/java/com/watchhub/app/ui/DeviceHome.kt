@@ -210,7 +210,7 @@ private fun HomeList(syncing: Boolean, onSync: () -> Unit, onOpenWorkouts: () ->
 private fun StatusChip(link: WatchLink.Status) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(Palette.Card).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.glass(50.dp, lens = true).padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(if (link.connected) Palette.Steps else Palette.Muted))
         Spacer(Modifier.width(8.dp))
@@ -375,12 +375,12 @@ private fun androidx.compose.foundation.layout.RowScope.QuickAction(icon: ImageV
     val scale by androidx.compose.animation.core.animateFloatAsState(
         if (pressed) 0.9f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 600f), label = "press",
     )
-    val fill by androidx.compose.animation.animateColorAsState(if (active) Palette.Text else if (pressed) Palette.Track else Palette.CardHigh, label = "Quick action")
+    val fill by androidx.compose.animation.animateColorAsState(if (active) Palette.Text else if (pressed) Color.White.copy(alpha = .14f) else Color.Transparent, label = "Quick action")
     val tint by androidx.compose.animation.animateColorAsState(if (active) Palette.Bg else Palette.Text, label = "Action icon")
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f).reveal(170)) {
         Box(
-            Modifier.size(58.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(fill)
-                .border(1.dp, if (active) Palette.Text else Palette.Border, CircleShape)
+            Modifier.size(58.dp).graphicsLayer { scaleX = scale; scaleY = scale }.glass(30.dp, lens = true).background(fill).touchLight()
+                .border(1.dp, if (active) Palette.Text else Color.Transparent, CircleShape)
                 .clickable(source, androidx.compose.foundation.LocalIndication.current, enabled = !busy, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
@@ -401,7 +401,7 @@ private fun Section(title: String, open: (WatchPage) -> Unit, content: SectionRo
             Spacer(Modifier.width(8.dp))
             Text(title.uppercase(), color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp, fontFamily = Mono, letterSpacing = 1.sp)
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Palette.Card).border(1.dp, Palette.Border, RoundedCornerShape(22.dp))) {
+        Column(Modifier.fillMaxWidth().glass(22.dp).touchLight()) {
             rows.forEachIndexed { i, r ->
                 if (i > 0) HorizontalDivider(color = Palette.Track, thickness = 0.5.dp, modifier = Modifier.padding(start = 64.dp))
                 SettingsRow(r) { open(r.page) }
