@@ -3,7 +3,6 @@ package com.watchhub.app.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,7 @@ object Palette {
     val CardHigh = Color(0xFF1A1A1B)
     val Border = Color(0xFF303034)
     val Text = Color(0xFFF5F5F5)
-    val Muted = Color(0xFFB5B5BA)
+    val Muted = Color(0xFFCACBD1)
     val Track = Color(0xFF2A2A2C)
     val Accent = Color(0xFFE1242B)
 
@@ -90,7 +89,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
-            .clip(RoundedCornerShape(50)).background(Palette.Card)
+            .glass(50.dp, lens = true).touchLight()
             .padding(4.dp).slidingPill(selected, options.size, Palette.Text),
     ) {
         options.forEachIndexed { i, o ->

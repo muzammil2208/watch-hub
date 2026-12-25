@@ -21,6 +21,7 @@ object FaceSource {
     const val SECOND = 0x0f
     const val SECOND_HAND = 0x12
     const val AM_PM = 0x13
+    const val MONTH = 0x16
     const val DAY = 0x17
     const val WEEKDAY = 0x18
     const val STEPS = 0x19
@@ -83,6 +84,7 @@ class FaceScene(val name: String, val about: String, val main: List<FacePart>, v
                     FaceSource.HOUR -> t.hour
                     FaceSource.MINUTE -> t.minute
                     FaceSource.SECOND -> t.second
+                    FaceSource.MONTH -> t.monthValue
                     else -> t.dayOfMonth
                 }
                 var x = p.x

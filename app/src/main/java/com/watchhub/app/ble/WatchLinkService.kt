@@ -56,7 +56,7 @@ object WatchLink {
     fun isEnabled(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
 
-    /** Turns the always-on connection on: the watch stays connected and syncs every 15 minutes. */
+    /** Turns the always-on connection on: the watch stays connected and syncs every 5 minutes. */
     fun start(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, true).apply()
         ContextCompat.startForegroundService(context, Intent(context, WatchLinkService::class.java))
@@ -77,7 +77,7 @@ object WatchLink {
 
 /**
  * Keeps Watch Hub connected to the watch, like Nothing X did: reconnects when the link drops,
- * syncs every 15 minutes and on request, and saves everything to Health Connect.
+ * syncs every 5 minutes and on request, and saves everything to Health Connect.
  */
 class WatchLinkService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -88,7 +88,7 @@ class WatchLinkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundCompat("Connecting to your watch…")
+        if (loop?.isActive != true) startForegroundCompat("Connecting to your watch…")
         Workouts.init(this)
         Workouts.restoreNotification(this)
         when (intent?.action) {
@@ -142,8 +142,10 @@ class WatchLinkService : Service() {
                 WatchLink.session = session
                 status(true, "Connected to ${session.name}", session.battery)
                 while (scope.isActive) {
+                    // A newly opened session already services requests queued while connecting.
+                    syncRequests.tryReceive()
                     doSync(session)
-                    // Wait for the next sync: a request, 15 minutes, or the link dropping.
+                    // Wait for the next sync: a request, 5 minutes, or the link dropping.
                     val dropped = select<Boolean> {
                         syncRequests.onReceive { false }
                         session.closed.onAwait { true }
@@ -192,9 +194,9 @@ class WatchLinkService : Service() {
         try {
             val r = session.sync()
             val now = System.currentTimeMillis()
-            WatchLink.update { it.copy(lastSync = now) }
+            Refresher.refresh(this) // Publish completion once the saved snapshot is ready.
             status(true, "Connected · synced ${LocalTime.now().format(timeFmt)}", r.records.battery ?: session.battery)
-            Refresher.refresh(this) // redraw the app's data and widgets
+            WatchLink.update { it.copy(lastSync = now) }
         } catch (e: Exception) {
             Log.w(WatchSync.TAG, "Sync failed: ${e.message}")
         }
@@ -254,7 +256,7 @@ class WatchLinkService : Service() {
         const val ACTION_STOP_FIND_PHONE = "com.watchhub.app.action.STOP_FIND_PHONE"
         private const val CHANNEL = "watch_link"
         private const val NOTIFICATION_ID = 42
-        private const val SYNC_EVERY_MS = 15 * 60_000L
+        private const val SYNC_EVERY_MS = 5 * 60_000L
     }
 }
 

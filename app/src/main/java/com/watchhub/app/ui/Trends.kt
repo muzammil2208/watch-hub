@@ -521,7 +521,7 @@ private fun Legend(color: Color, text: String) {
 
 @Composable
 private fun StatTile(title: String, value: String, sub: String, color: Color, modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(20.dp)).background(Palette.Card).padding(14.dp)) {
+    Box(modifier.glass(20.dp).padding(14.dp)) {
         Column {
             Label(title, color)
             Spacer(Modifier.height(8.dp))

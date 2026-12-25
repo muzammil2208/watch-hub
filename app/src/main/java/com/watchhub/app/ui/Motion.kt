@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
@@ -135,13 +136,13 @@ fun Modifier.morph(key: String, radius: Dp = CARD_RADIUS): Modifier = shared(key
 /** A full page that opens out of the element marked with the same [key]. */
 @Composable
 fun MorphPage(key: String, radius: Dp = CARD_RADIUS, content: @Composable () -> Unit) {
-    // Card grey while it moves, so its edge shows against the black behind it.
+    // Fade the transition surface out to reveal the same backdrop as the system bars.
     val color = LocalVisibility.current?.transition?.animateColor({ tween(320) }, label = "page") {
-        if (it == EnterExitState.Visible) Palette.Bg else Palette.CardHigh
+        if (it == EnterExitState.Visible) Color.Transparent else Palette.CardHigh
     }
     Box(
         Modifier.shared(key, atRest = 0.dp, away = radius).fillMaxSize()
-            .drawBehind { drawRect(color?.value ?: Palette.Bg) },
+            .drawBehind { drawRect(color?.value ?: Color.Transparent) },
     ) { content() }
 }
 
@@ -200,7 +201,14 @@ fun Modifier.slidingPill(selected: Int, count: Int, color: Color, inset: Dp = 0.
         val from = minOf(lead, trail) * slot + pad
         val to = (maxOf(lead, trail) + 1) * slot - pad
         val h = size.height - pad * 2
-        drawRoundRect(color, Offset(from, pad), Size(to - from, h), CornerRadius(h / 2))
+        // Track the moving edge so the reflection sweeps across the lens as it stretches.
+        val glint = (.27f + (lead - trail) * .3f).coerceIn(.08f, .6f)
+        val sheen = Brush.linearGradient(
+            0f to color.copy(alpha = .85f), glint to Color.White,
+            .72f to Color(0xBFC3D0E0), 1f to Color(0xF5FCFDFF),
+            start = Offset(from, pad), end = Offset(to, h + pad),
+        )
+        drawRoundRect(sheen, Offset(from, pad), Size(to - from, h), CornerRadius(h / 2))
     }
 }
 

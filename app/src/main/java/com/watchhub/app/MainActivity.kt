@@ -8,7 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
+import com.watchhub.app.ui.glassBackdrop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +63,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.watchhub.app.ble.WatchLink
 
 class MainActivity : ComponentActivity() {
     /** Counts "Sync watch" requests from the app shortcut (or any intent with [ACTION_SYNC_WATCH]). */
@@ -75,7 +78,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && intent?.action == ACTION_SYNC_WATCH) syncRequests.intValue++
         setContent {
             WatchHubTheme {
-                Box(Modifier.fillMaxSize().background(Palette.Bg).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {
                     AppScreen(syncRequests.intValue)
                 }
             }
@@ -179,6 +182,25 @@ private fun AppScreen(syncRequests: Int) {
         if (stage == Stage.Ready && syncRequests > handledSyncRequests) {
             handledSyncRequests = syncRequests
             syncWatch()
+        }
+    }
+
+    // ON_START also covers returning from the background. Do not open Nothing X
+    // automatically or override the user's choice to disable the persistent link.
+    if (stage == Stage.Ready) {
+        LifecycleStartEffect(Unit) {
+            val allowed = android.os.Build.VERSION.SDK_INT < 31 ||
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.BLUETOOTH_CONNECT,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (allowed && WatchLink.isEnabled(context) && !syncing && syncRequests <= handledSyncRequests) {
+                WatchLink.syncNow(context)
+            }
+            onStopOrDispose { }
+        }
+        val link by WatchLink.status.collectAsStateWithLifecycle()
+        LaunchedEffect(link.lastSync) {
+            if (link.lastSync != null) snapshot = SnapshotStore.load(context)
         }
     }
 
