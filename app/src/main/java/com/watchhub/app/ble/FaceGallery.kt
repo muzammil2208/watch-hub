@@ -48,7 +48,11 @@ object FaceGallery {
     )
 
     private fun entry(name: String, about: String, parts: () -> Pair<List<FacePart>, List<FacePart>>) =
-        Entry(name, about) { parts().let { (main, still) -> FaceScene(name, about, main, still) } }
+        Entry(name, about) {
+            val (main, still) = parts()
+            val ambient = if (still.any { it is FaceHand }) still + ambientTime(name) else still
+            FaceScene(name, about, main, ambient)
+        }
 
     // ---------- drawing helpers ----------
 
@@ -128,6 +132,26 @@ object FaceGallery {
     private fun Canvas.stars(n: Int, seed: Int, maxY: Int = SIZE) {
         val r = Random(seed)
         repeat(n) { drawCircle(r.nextInt(SIZE).toFloat(), r.nextInt(maxY).toFloat(), 0.7f + r.nextFloat() * 1.3f, ink(Color.WHITE, 50 + r.nextInt(170))) }
+    }
+
+    /** Draw last so neither hand can hide a digit. Follow the lower opening of each diagonal dial. */
+    private fun ambientTime(name: String): List<FacePart> {
+        val center = when (name) {
+            "Incline" -> 295
+            "Switchback" -> 171
+            else -> SIZE / 2
+        }
+        val y = if (center == SIZE / 2) 311 else 333
+        val glyphs = digits(34, 46, LIGHT, ink(rgb(0xbfc1c5)))
+        val plate = picture(166, 56) {
+            drawColor(Color.BLACK)
+            for (cy in listOf(19f, 37f)) drawCircle(83f, cy, 3.5f, ink(GREY))
+        }
+        return listOf(
+            FacePicture(center - 83, y - 5) { plate },
+            FaceNumber(center - 78, y, FaceSource.HOUR, glyphs),
+            FaceNumber(center + 10, y, FaceSource.MINUTE, glyphs),
+        )
     }
 
     /** The always-on screen most faces share: small, thin and grey, so few pixels are lit. */
