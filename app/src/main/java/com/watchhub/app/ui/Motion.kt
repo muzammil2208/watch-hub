@@ -136,13 +136,13 @@ fun Modifier.morph(key: String, radius: Dp = CARD_RADIUS): Modifier = shared(key
 /** A full page that opens out of the element marked with the same [key]. */
 @Composable
 fun MorphPage(key: String, radius: Dp = CARD_RADIUS, content: @Composable () -> Unit) {
-    // Card grey while it moves, so its edge shows against the black behind it.
+    // Fade the transition surface out to reveal the same backdrop as the system bars.
     val color = LocalVisibility.current?.transition?.animateColor({ tween(320) }, label = "page") {
-        if (it == EnterExitState.Visible) Palette.Bg else Palette.CardHigh
+        if (it == EnterExitState.Visible) Color.Transparent else Palette.CardHigh
     }
     Box(
         Modifier.shared(key, atRest = 0.dp, away = radius).fillMaxSize()
-            .drawBehind { drawRect(color?.value ?: Palette.Bg) },
+            .drawBehind { drawRect(color?.value ?: Color.Transparent) },
     ) { content() }
 }
 

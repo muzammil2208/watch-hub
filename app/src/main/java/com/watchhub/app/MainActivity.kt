@@ -63,6 +63,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.watchhub.app.ble.WatchLink
 
 class MainActivity : ComponentActivity() {
     /** Counts "Sync watch" requests from the app shortcut (or any intent with [ACTION_SYNC_WATCH]). */
@@ -179,6 +182,25 @@ private fun AppScreen(syncRequests: Int) {
         if (stage == Stage.Ready && syncRequests > handledSyncRequests) {
             handledSyncRequests = syncRequests
             syncWatch()
+        }
+    }
+
+    // ON_START also covers returning from the background. Do not open Nothing X
+    // automatically or override the user's choice to disable the persistent link.
+    if (stage == Stage.Ready) {
+        LifecycleStartEffect(Unit) {
+            val allowed = android.os.Build.VERSION.SDK_INT < 31 ||
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.BLUETOOTH_CONNECT,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (allowed && WatchLink.isEnabled(context) && !syncing && syncRequests <= handledSyncRequests) {
+                WatchLink.syncNow(context)
+            }
+            onStopOrDispose { }
+        }
+        val link by WatchLink.status.collectAsStateWithLifecycle()
+        LaunchedEffect(link.lastSync) {
+            if (link.lastSync != null) snapshot = SnapshotStore.load(context)
         }
     }
 

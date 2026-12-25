@@ -97,7 +97,7 @@ fun WatchConnectionCard() {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Keep watch connected", color = Palette.Text, fontSize = 15.sp)
-                    Text("Syncs every 15 minutes in the background", color = Palette.Muted, fontSize = 12.sp)
+                    Text("Syncs on open and every 5 minutes while connected", color = Palette.Muted, fontSize = 12.sp)
                 }
                 androidx.compose.material3.Switch(
                     checked = keepConnected,

@@ -11,7 +11,7 @@ Watch ──Bluetooth (direct)──▶ Watch Hub ──writes──▶ Health C
 ```
 
 - Watch Hub pairs with the watch itself (you accept the pairing on the watch) and keeps an always-on connection
-  in a foreground service. It syncs every 15 minutes, when the watch asks, or when you tap Sync.
+  in a foreground service. It syncs on app open, every 5 minutes while connected, when the watch asks, or when you tap Sync.
 - Synced records are first saved to a raw backup in the app's private storage, then written to Health Connect as
   Watch Hub's own records: steps, distance, active calories, heart rate, resting heart rate, SpO2, sleep (with
   deep, light, REM and awake stages) and workouts.

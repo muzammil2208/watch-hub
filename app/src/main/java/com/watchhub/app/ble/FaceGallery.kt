@@ -26,6 +26,10 @@ object FaceGallery {
     class Entry(val name: String, val about: String, val make: () -> FaceScene)
 
     val all: List<Entry> = listOf(
+        entry("Incline", "Ember rail · day/month, steps and pulse") { slope(false) },
+        entry("Switchback", "Ice blue diagonal · day/month, steps and pulse") { slope(true) },
+        entry("Lagoon", "Dive markers · day/month, steps and pulse") { classic(false) },
+        entry("Gilt", "Roman dial · day/month, steps, pulse and power") { classic(true) },
         entry("Traverse", "Field dial with an orange sweep and battery arc", ::traverse),
         entry("Vector", "Oversized time with three live instruments", ::vector),
         entry("Pelagic", "Ocean dial with luminous hands and a minute scale", ::pelagic),
@@ -169,6 +173,142 @@ object FaceGallery {
             drawCircle(12f,216f,4f,ink(Color.BLACK))
             drawCircle(12f,256f,7f,line(accent,3f))
         })
+    }
+
+    // Paired live day and month fields. Both stay in place on the always-on dial.
+    private fun MutableList<FacePart>.calendar(cx: Int, cy: Int, dim: Boolean, accent: Int) {
+        val font = if (dim) LIGHT else HEAVY
+        val color = if (dim) GREY else Color.WHITE
+        add(FaceNumber(cx - 47, cy - 13, FaceSource.DAY, digits(19, 26, font, ink(color))))
+        add(FacePicture(cx - 7, cy - 13) { picture(14, 26) {
+            drawLine(11f, 2f, 3f, 24f, line(if (dim) GREY else accent, 2f))
+        } })
+        add(FaceNumber(cx + 9, cy - 13, FaceSource.MONTH, digits(19, 26, font, ink(color))))
+    }
+
+    private fun MutableList<FacePart>.metric(cx: Int, cy: Int, steps: Boolean, accent: Int) {
+        val label = if (steps) "STEPS" else "BPM"
+        add(FacePicture(cx - 35, cy + 11) { word(label, 70, 17, MONO, accent) })
+        add(FaceValue(cx - 62, cy - 24, 124, 29, if (steps) FaceSource.STEPS else FaceSource.HEART,
+            values(if (steps) 20 else 22, 29, HEAVY, Color.WHITE)))
+    }
+
+    private fun MutableList<FacePart>.dialHands(dim: Boolean, accent: Int, slim: Boolean) {
+        fun baton(source: Int, length: Int, width: Float) = hand(source, 24, length, 21) {
+            val w = if (dim) 4f else width
+            if (!dim) drawLine(12f, 10f, 12f, length + 11f, line(Color.BLACK, w + 4f))
+            drawLine(12f, 10f, 12f, length + 11f, line(if (dim) GREY else Color.WHITE, w))
+            if (!dim && !slim) drawLine(12f, 12f, 12f, length * .55f, line(accent, w * .4f))
+        }
+        add(baton(FaceSource.HOUR_HAND, 118, if (slim) 9f else 16f))
+        add(baton(FaceSource.MINUTE_HAND, 183, if (slim) 6f else 10f))
+        if (!dim) add(hand(FaceSource.SECOND_HAND, 22, 214, 47) {
+            drawLine(11f, 6f, 11f, 46f, line(accent, 4f))
+            drawLine(11f, 46f, 11f, 176f, line(accent, 2f).apply { alpha = 110 })
+            drawLine(11f, 176f, 11f, 256f, line(accent, 3f))
+            drawCircle(11f, 214f, 9f, ink(accent))
+            drawCircle(11f, 214f, 3f, ink(Color.BLACK))
+        })
+    }
+
+    private fun slope(reverse: Boolean): Pair<List<FacePart>, List<FacePart>> {
+        val accent = rgb(if (reverse) 0x89def9 else 0xff653d)
+        val sign = if (reverse) -1 else 1
+        val angle = if (reverse) 38f else -19f
+        val (xOffset, yOffset) = at(90f + angle, 133f)
+        fun screen(dim: Boolean) = buildList<FacePart> {
+            add(backdrop {
+                repeat(60) { i ->
+                    if (!dim || i % 5 == 0) {
+                        val (x, y) = at(i * 6f, 222f)
+                        drawCircle(x, y, if (i % 5 == 0) 4f else 2f,
+                            ink(if (!dim && i % 15 == 0) accent else GREY))
+                    }
+                }
+                save()
+                rotate(angle, MID, MID)
+                val rail = RectF(24f, 157f, 442f, 309f)
+                if (!dim) {
+                    val brush = ink(Color.WHITE).apply {
+                        shader = LinearGradient(0f, 157f, 0f, 309f,
+                            rgb(if (reverse) 0x354858 else 0x4d4846), rgb(0x17181b), Shader.TileMode.CLAMP)
+                    }
+                    drawRoundRect(rail, 76f, 76f, brush)
+                    for (x in listOf(100f, 366f)) {
+                        drawCircle(x, MID, 72f, ink(rgb(0x08090b)))
+                        drawArc(RectF(x-71,162f,x+71,304f), if (x < MID) 125f else -55f,
+                            110f, false, line(accent, 4f))
+                    }
+                }
+                drawRoundRect(rail, 76f, 76f, line(rgb(if (dim) 0x34373b else 0x828387), 2f))
+                restore()
+            })
+            val top = 233 - sign * 78
+            calendar(top, 104, dim, accent)
+            if (!dim) {
+                add(weekday(top - 36, 126, 72, 20, MONO, accent))
+                metric(SIZE - xOffset.toInt(), SIZE - yOffset.toInt(), false, accent)
+                metric(xOffset.toInt(), yOffset.toInt(), true, accent)
+                val x = 466 - top
+                val time = digits(22, 29, HEAVY, ink(Color.WHITE))
+                add(FaceNumber(x - 51, 344, FaceSource.HOUR, time))
+                add(FacePicture(x - 5, 344) { word(":", 10, 29, HEAVY, accent) })
+                add(FaceNumber(x + 7, 344, FaceSource.MINUTE, time))
+            }
+            dialHands(dim, accent, slim = true)
+        }
+        return screen(false) to screen(true)
+    }
+
+    private fun classic(dress: Boolean): Pair<List<FacePart>, List<FacePart>> {
+        val accent = rgb(if (dress) 0xe9c58c else 0x66ebcc)
+        val serif = Font("serif")
+        fun screen(dim: Boolean) = buildList<FacePart> {
+            add(backdrop {
+                if (!dim) {
+                    drawCircle(MID, MID, 228f, ink(Color.BLACK).apply {
+                        shader = RadialGradient(MID, MID, 230f, rgb(if (dress) 0x30261e else 0x103339),
+                            rgb(0x060709), Shader.TileMode.CLAMP)
+                    })
+                    drawCircle(MID, MID, 158f, line(rgb(0x44464a), 2f))
+                }
+                scaleTicks(222f, accent, dim, if (dress) 10f else 17f)
+                if (!dim) {
+                    repeat(12) { i ->
+                        val (x, y) = at(i * 30f, 181f)
+                        if (dress) {
+                            val numeral = listOf("XII","I","II","III","IV","V","VI","VII","VIII","IX","X","XI")[i]
+                            text(numeral, x, y + 10f, 29f, serif, accent)
+                        } else if (i % 3 == 0) {
+                            text(if (i == 0) "12" else i.toString(), x, y + 12f, 35f, BLACK, Color.WHITE)
+                        } else {
+                            val (u, v) = at(i * 30f, 193f)
+                            drawLine(x, y, u, v, line(accent, 8f))
+                        }
+                    }
+                    if (dress) drawCircle(MID, MID, 211f, line(accent, 1f))
+                    else {
+                        drawLine(233f, 268f, 233f, 321f, line(rgb(0x426065), 2f))
+                        drawArc(RectF(85f,85f,381f,381f), 63f, 54f, false, line(accent, 4f))
+                    }
+                }
+            })
+            calendar(233, 134, dim, accent)
+            if (!dim) {
+                add(weekday(196, 89, 74, 21, MONO, accent))
+                if (dress) {
+                    metric(233, 338, true, accent)
+                    metric(335, 233, false, accent)
+                    add(FaceValue(84, 210, 94, 26, FaceSource.BATTERY, values(18, 26, HEAVY, Color.WHITE)))
+                    add(FacePicture(96, 244) { word("PWR %", 70, 17, MONO, accent) })
+                } else {
+                    metric(169, 291, true, accent)
+                    metric(297, 291, false, accent)
+                }
+            }
+            dialHands(dim, accent, slim = dress)
+        }
+        return screen(false) to screen(true)
     }
 
     private fun traverse(): Pair<List<FacePart>,List<FacePart>> {
